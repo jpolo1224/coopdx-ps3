@@ -15,6 +15,7 @@ void rsx_video_begin_frame(void);  // targets the next back buffer
 void rsx_video_end_frame(void);    // shows it
 void rsx_video_finish(void);       // waits until the GPU is idle
 bool rsx_video_quit_requested(void);
+extern void (*gRsxSystemEvent)(uint64_t status); // system events, from inside rsx_video_end_frame
 
 // Call before writing a batch of commands (a draw with all its state).
 void rsx_video_make_room(void);

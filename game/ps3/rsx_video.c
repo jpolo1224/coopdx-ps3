@@ -34,8 +34,11 @@ static bool sFlipPending, sQuit;
 static uint32_t *sSegment[SEGMENTS], sSegmentOffset[SEGMENTS], sSegmentLabel[SEGMENTS];
 static int sCurrentSegment = SEGMENTS - 1;
 
+void (*gRsxSystemEvent)(u64 status);
+
 static void on_system_event(u64 status, u64 param, void *user) {
     (void) param; (void) user;
+    if (gRsxSystemEvent) gRsxSystemEvent(status);
     if (status == SYSUTIL_EXIT_GAME) sQuit = true;
 }
 

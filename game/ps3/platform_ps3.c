@@ -15,6 +15,9 @@
 #include <net/net.h>
 #include <net/netctl.h>
 #include <sysmodule/sysmodule.h>
+#include <sysutil/osk.h>
+#include <sysutil/sysutil.h>
+#include <sys/memory.h>
 #include "rsx_video.h"
 #include <ultra64.h>
 #include "pc/configfile.h"
@@ -24,6 +27,10 @@
 #include "pc/controller/controller_api.h"
 #include "pc/controller/controller_mouse.h"
 #include "pc/djui/djui.h"
+#include "pc/djui/djui_interactable.h"
+#include "pc/djui/djui_inputbox.h"
+#include "pc/djui/djui_unicode.h"
+#include "osk_text.h"
 #include "pc/djui/djui_panel_pause.h"
 
 SYS_PROCESS_PARAM(1001, 0x200000);
@@ -73,14 +80,110 @@ static void net_start(void) {
     printf("network: module %x, sockets %x, info %x\n", mod, net, ctl);
 }
 
+// ---------------------------------------------------------------- typing: the console's own keyboard
+
+#define OSK_CHARS 511
+enum { KB_IDLE, KB_OPEN, KB_CLOSING };
+static int sKbState;
+static bool sKbWanted, sKbDropped, sKbDone, sKbUnloaded, sPadHeld;
+static struct DjuiBase *sKbBox; // only compared, never followed: the menu may be gone by the time the keyboard closes
+static sys_mem_container_t sKbMemory;
+static u16 sKbTitle[1], sKbStart[OSK_CHARS + 1], sKbResult[OSK_CHARS + 1];
+static oskCallbackReturnParam sKbReturn;
+
+static void kb_event(u64 status) {
+    if (status == SYSUTIL_OSK_DONE) sKbDone = true;
+    else if (status == SYSUTIL_OSK_UNLOADED) sKbUnloaded = true;
+}
+
+// the box's own keys, as a real keyboard would press them
+static void kb_key(int scancode) {
+    if (gInteractableFocus && gInteractableFocus->interactable && gInteractableFocus->interactable->on_key_down)
+        gInteractableFocus->interactable->on_key_down(gInteractableFocus, scancode);
+}
+
+static void kb_open(void) {
+    struct DjuiInputbox *box = (struct DjuiInputbox *) gInteractableFocus;
+    sKbWanted = false;
+    if (!box) return;
+    oskParam param;
+    oskInputFieldInfo field;
+    memset(&param, 0, sizeof(param));
+    memset(&field, 0, sizeof(field));
+    param.allowedPanels = OSK_PANEL_TYPE_DEFAULT;
+    param.firstViewPanel = OSK_PANEL_TYPE_DEFAULT;
+    param.prohibitFlags = OSK_PROHIBIT_RETURN;
+    osk_from_utf8(sKbStart, OSK_CHARS + 1, box->buffer);
+    field.message = sKbTitle;
+    field.startText = sKbStart;
+    field.maxLength = box->bufferSize - 1 < OSK_CHARS ? box->bufferSize - 1 : OSK_CHARS;
+    sKbBox = gInteractableFocus;
+    sKbDone = sKbUnloaded = sKbDropped = false;
+    int rc = sysMemContainerCreate(&sKbMemory, 4 * 1024 * 1024);
+    if (!rc) {
+        oskSetKeyLayoutOption(OSK_10KEY_PANEL | OSK_FULLKEY_PANEL);
+        oskSetInitialKeyLayout(OSK_INITIAL_FULLKEY_PANEL);
+        oskSetLayoutMode(OSK_LAYOUTMODE_HORIZONTAL_ALIGN_CENTER | OSK_LAYOUTMODE_VERTICAL_ALIGN_CENTER);
+        rc = oskLoadAsync(sKbMemory, &param, &field);
+        if (rc) sysMemContainerDestroy(sKbMemory);
+    }
+    if (rc) {
+        printf("keyboard: did not open, %x\n", rc);
+        kb_key(SCANCODE_ESCAPE);
+        return;
+    }
+    sKbState = KB_OPEN;
+}
+
+static void kb_deliver(void) {
+    if (sKbDropped || gInteractableFocus != sKbBox) return;
+    if (sKbReturn.res != OSK_OK && sKbReturn.res != OSK_NO_TEXT) { kb_key(SCANCODE_ESCAPE); return; }
+    static char text[OSK_CHARS * 3 + 1];
+    if (sKbReturn.res == OSK_NO_TEXT) sKbResult[0] = 0;
+    osk_to_utf8(text, sizeof(text), sKbResult, OSK_CHARS);
+    struct DjuiInputbox *box = (struct DjuiInputbox *) gInteractableFocus;
+    djui_inputbox_select_all(box);
+    if (text[0]) djui_interactable_on_text_input(text);
+    else if (box->buffer[0]) kb_key(SCANCODE_BACKSPACE);
+    kb_key(SCANCODE_ENTER);
+}
+
+static void kb_update(void) {
+    if (sKbState == KB_OPEN && sKbDone) {
+        memset(&sKbReturn, 0, sizeof(sKbReturn));
+        memset(sKbResult, 0, sizeof(sKbResult));
+        sKbReturn.len = OSK_CHARS;
+        sKbReturn.str = sKbResult;
+        sKbState = KB_CLOSING;
+        int rc = oskUnloadAsync(&sKbReturn);
+        if (rc) { printf("keyboard: did not close, %x\n", rc); sKbReturn.res = OSK_ABORT; sKbUnloaded = true; }
+    } else if (sKbState == KB_CLOSING && sKbUnloaded) {
+        sysMemContainerDestroy(sKbMemory);
+        sKbState = KB_IDLE;
+        sPadHeld = true;
+        kb_deliver();
+    }
+    if (sKbState == KB_IDLE && sKbWanted) kb_open();
+}
+
+static void window_text_start(void) { sKbWanted = true; }
+static void window_text_stop(void) {
+    sKbWanted = false;
+    if (sKbState == KB_OPEN && !sKbDone && !sKbDropped) oskAbort();
+    if (sKbState != KB_IDLE) sKbDropped = true;
+}
+
+// ---------------------------------------------------------------- window
+
 static void window_init(const char *title) {
     (void) title;
     if (!rsx_video_init()) ps3_fatal("Could not start the display.");
     net_start();
+    gRsxSystemEvent = kb_event;
 }
 static void window_callbacks(kb_callback_t a, kb_callback_t b, void (*c)(void), void (*d)(char *), void (*e)(char *, int)) { (void) a; (void) b; (void) c; (void) d; (void) e; }
 static void window_scroll(void (*cb)(float, float)) { (void) cb; }
-static void window_main_loop(void (*frame)(void)) { frame(); if (rsx_video_quit_requested()) game_exit(); }
+static void window_main_loop(void (*frame)(void)) { kb_update(); frame(); if (rsx_video_quit_requested()) game_exit(); }
 static void window_dimensions(uint32_t *w, uint32_t *h) { *w = gRsxWidth; *h = gRsxHeight; }
 static void window_events(void) {}
 static bool window_start_frame(void) { return true; }
@@ -88,7 +191,6 @@ static void window_swap_begin(void) { rsx_video_end_frame(); }
 static void window_swap_end(void) {}
 static double window_time(void) { return (double) ps3_ticks() / ps3_tick_rate(); }
 static void window_shutdown(void) {}
-static void window_text_input(void) {}
 static char *window_get_clipboard(void) { static char none[1]; return none; }
 static void window_set_clipboard(const char *s) { (void) s; }
 static void window_cursor(bool on) { (void) on; }
@@ -101,7 +203,7 @@ static bool window_focus(void) { return true; }
 struct GfxWindowManagerAPI gfx_ps3 = {
     window_init, window_callbacks, window_scroll, window_main_loop, window_dimensions, window_events,
     window_start_frame, window_swap_begin, window_swap_end, window_time, window_shutdown,
-    window_text_input, window_text_input, window_get_clipboard, window_set_clipboard, window_cursor,
+    window_text_start, window_text_stop, window_get_clipboard, window_set_clipboard, window_cursor,
     window_delay, window_msaa, window_title, window_reset_title, window_focus,
 };
 
@@ -228,6 +330,12 @@ static void pad_read(OSContPad *pad) {
         if (ioPadGetData(port, &now) == 0 && now.len > 0) sPad = now;
     }
     bool here = info.status[port] && sPad.len > 0;
+    // the keyboard has the pad while it is open, and the button that closed it must not reach the menu
+    if (sPadHeld && sKbState == KB_IDLE && !(sPad.button[2] | sPad.button[3])) sPadHeld = false;
+    if (sKbState != KB_IDLE || sPadHeld) {
+        for (int i = 0; i < B_COUNT; i++) pad_button(i, false);
+        return;
+    }
     pad_button(B_A, sPad.BTN_CROSS); pad_button(B_B, sPad.BTN_CIRCLE); pad_button(B_X, sPad.BTN_SQUARE); pad_button(B_Y, sPad.BTN_TRIANGLE);
     pad_button(B_BACK, sPad.BTN_SELECT); pad_button(B_START, sPad.BTN_START); pad_button(B_LSTICK, sPad.BTN_L3); pad_button(B_RSTICK, sPad.BTN_R3);
     pad_button(B_LSHOULDER, sPad.BTN_L1); pad_button(B_RSHOULDER, sPad.BTN_R1);

@@ -399,5 +399,10 @@ edit("src/pc/pc_main.c",
 #endif
     ) {""".replace("\n#ifdef", "if (\n#ifdef", 1)))
 
+# Chat opens from the pad too: pressing the right stick, which nothing else uses.
+edit("src/pc/configfile.c",
+     ("defaultConfigKeyChat[MAX_BINDS]       = { 0x001C,     VK_INVALID, VK_INVALID }", "defaultConfigKeyChat[MAX_BINDS]       = { 0x001C,     0x1008,     VK_INVALID }"),
+     ("configKeyChat[MAX_BINDS]             = { 0x001C,     VK_INVALID, VK_INVALID }", "configKeyChat[MAX_BINDS]             = { 0x001C,     0x1008,     VK_INVALID }"))
+
 done.touch()
 print("patch-game: ok")
