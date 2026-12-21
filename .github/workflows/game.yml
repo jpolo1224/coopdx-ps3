@@ -38,7 +38,7 @@ jobs:
           mkdir -p pkgfiles/USRDIR
           for d in lang mods palettes dynos; do cp -r ext/sm64coopdx/$d pkgfiles/USRDIR/; done
           # nothing of Nintendo's cartridge may ever ship
-          ! find pkgfiles -iname '*.z64' -o -iname '*.n64' -o -iname '*.v64' -o -iname 'baserom*' | grep .
+          if find pkgfiles -iname '*.z64' -o -iname '*.n64' -o -iname '*.v64' -o -iname 'baserom*' | grep .; then echo 'ROM in the package'; exit 1; fi
           make -f game.mk coopdx.pkg 2>&1 | tee -a build.log
           test -f coopdx.pkg
       - uses: actions/upload-artifact@v4

@@ -51,7 +51,7 @@ edit("src/pc/gfx/gfx_pc.c", ("cc->cm.all_values[i]", "cc->cm.all_values[CM_VALUE
 # The ROM is big-endian, like the PS3.
 p = root / "src/pc/rom_assets.c"
 s = p.read_text()
-assert s.count("BSWAP") >= 8
+assert s.count("BSWAP") == 7
 p.write_text(s.replace("BSWAP", "BE_TO_HOST"))
 
 # Two display list buffers of 32 MB each (on a 32-bit machine) are a quarter of the console's
