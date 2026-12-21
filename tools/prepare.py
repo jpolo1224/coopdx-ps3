@@ -56,6 +56,12 @@ for f in sorted(cn.iterdir()):
         # The program's own file, for the hash CoopNet sends when it connects.
         text = edit(text, "#endif\n    return \"\";\n",
                     "#elif defined(__powerpc64__)\n    (void)path;\n    return PS3_EXECUTABLE;\n#endif\n    return \"\";\n", name=f.name)
+    if f.name == "peer.cpp":
+        # Relay-only runs are chosen at run time, and the test reports the route really used.
+        text = edit(text, "static bool sForceRelay = false;", "bool gForceRelay = false;\nstd::string gPeerRoute;", name=f.name)
+        text = edit(text, "    if (sForceRelay) {", "    if (gForceRelay) {", name=f.name)
+        text = edit(text, "            LOG_INFO(\"Local candidate : %s\\n\", local);\n",
+                    "            gPeerRoute = std::string(local) + \"|\" + remote;\n            LOG_INFO(\"Local candidate : %s\\n\", local);\n", name=f.name)
     if f.name == "socket.cpp":
         # getifaddrs here returns the console's one interface; its address comes from netCtl.
         text = edit(text, "            const unsigned char* hw = (unsigned char*)LLADDR(sdl);\n#endif\n",

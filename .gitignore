@@ -6,3 +6,4 @@ ext/
 *.pkg
 build-mac/
 out/
+run/

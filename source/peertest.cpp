@@ -8,6 +8,7 @@
 #include <cstring>
 #include <cinttypes>
 #include <ctime>
+#include <string>
 #include <unistd.h>
 #include "libcoopnet.h"
 extern "C" {
@@ -32,7 +33,11 @@ extern "C" {
 #define PINGS 200
 #define PING_SIZE 1000
 
+extern bool gForceRelay;       // peer.cpp: only offer addresses that go through the relay
+extern std::string gPeerRoute; // peer.cpp: the pair of addresses in use, "local|remote"
+
 static FILE* sLog;
+static bool sWantRelay, sFoundRelay;
 static bool sFailed, sHosting, sJoining, sListDone, sPeerUp, sFinished, sStay;
 static uint64_t sFound, sPeer, sEchoed;
 static uint32_t sSent, sBack, sBad;
@@ -91,8 +96,11 @@ static void on_disconnected(bool intentional) {
     if (!intentional) { say("disconnected by the server or network"); sFailed = true; }
 }
 static void on_lobby(uint64_t lobbyId, uint64_t, uint16_t connections, uint16_t maxConnections,
-                     const char* game, const char* version, const char*, const char*, const char*) {
-    if (!strcmp(game, TEST_GAME) && !strcmp(version, TEST_VERSION) && connections < maxConnections) sFound = lobbyId;
+                     const char* game, const char* version, const char*, const char* mode, const char*) {
+    if (!strcmp(game, TEST_GAME) && !strcmp(version, TEST_VERSION) && connections < maxConnections) {
+        sFound = lobbyId;
+        sFoundRelay = !strcmp(mode, "relay");
+    }
 }
 static void on_list_finish(void) { sListDone = true; }
 static void on_lobby_joined(uint64_t, uint64_t, uint64_t, uint64_t) { say("a player is in the lobby"); }
@@ -101,9 +109,21 @@ static void on_error(enum MPacketErrorNumber err, uint64_t) {
     say("CoopNet error %d", (int)err);
     if (!sHosting) sFailed = true;
 }
+// "host" and "prflx" are direct on the local network or through it, "srflx" is direct over the
+// internet, "relay" goes through the TURN server. Kinds only: no addresses in the result file.
+static std::string route() {
+    std::string out;
+    size_t at = 0;
+    while ((at = gPeerRoute.find(" typ ", at)) != std::string::npos) {
+        at += 5;
+        size_t end = gPeerRoute.find_first_of(" |", at);
+        out += (out.empty() ? "" : " to ") + gPeerRoute.substr(at, end == std::string::npos ? end : end - at);
+    }
+    return out.empty() ? "unknown" : out;
+}
 static void on_peer_connected(uint64_t peer) {
     if (sPeerUp && sPeer == peer) return; // CoopNet reports both "connected" and "completed"
-    say("PEER CONNECTED");
+    say("PEER CONNECTED, route: %s", route().c_str());
     sPeer = peer; sPeerUp = true; sEchoed = 0; sBad = 0;
     sNextSend = now_ms() + 1000; // the other side may not have marked us connected yet
 }
@@ -124,13 +144,15 @@ static bool hmac_ok() {
 static void step() {
     if (sListDone && !sHosting && !sJoining) {
         if (sFound) {
-            say("joining the test lobby");
+            gForceRelay = sFoundRelay;
+            say("joining the test lobby%s", gForceRelay ? ", relay only" : "");
             sJoining = true;
             coopnet_lobby_join(sFound, TEST_PASSWORD);
         } else {
-            say("no test lobby yet: hosting one");
+            gForceRelay = sWantRelay;
+            say("no test lobby yet: hosting one%s", gForceRelay ? ", relay only" : "");
             sHosting = true;
-            coopnet_lobby_create(TEST_GAME, TEST_VERSION, PLATFORM, "test", 2, TEST_PASSWORD, "");
+            coopnet_lobby_create(TEST_GAME, TEST_VERSION, PLATFORM, sWantRelay ? "relay" : "test", 2, TEST_PASSWORD, "");
         }
     }
     double now = now_ms();
@@ -147,7 +169,11 @@ static void step() {
 
 int main(int argc, char** argv) {
     // --stay: keep hosting for others (the PC side) instead of stopping after two minutes
-    sStay = argc > 1 && !strcmp(argv[1], "--stay");
+    // --relay: when hosting, make both sides go through the relay server
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--stay")) sStay = true;
+        if (!strcmp(argv[i], "--relay")) sWantRelay = true;
+    }
     sLog = fopen(LOG_PATH, "w");
     say("coopdx two-player test on " PLATFORM);
     say("HMAC-SHA1 self-test: %s", hmac_ok() ? "ok" : "WRONG");
@@ -175,6 +201,7 @@ int main(int argc, char** argv) {
         usleep(4000);
     }
     if (sJoining) {
+        say("route at the end: %s", route().c_str());
         say("RESULT: %s, %u of %d packets came back intact, %u bad, average round trip %.1f ms, slowest %.1f ms",
             sBack ? "OK" : "FAILED", sBack, PINGS, sBad, sBack ? sRttSum / sBack : 0.0, sRttMax);
     } else {
