@@ -25,6 +25,7 @@
 #include "pc/gfx/gfx_window_manager_api.h"
 #include "pc/audio/audio_api.h"
 #include "pc/controller/controller_api.h"
+#include "pc/controller/controller_keyboard.h"
 #include "pc/controller/controller_mouse.h"
 #include "pc/djui/djui.h"
 #include "pc/djui/djui_interactable.h"
