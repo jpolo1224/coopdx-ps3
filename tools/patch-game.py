@@ -321,5 +321,46 @@ bool ns_coopnet_query(QueryCallbackPtr callback, QueryFinishCallbackPtr finishCa
      ("coopnet_lobby_update(sLocalLobbyId, GAME_NAME,", "coopnet_lobby_update(sLocalLobbyId, lobby_game_name(gCoopNetPassword),"),
      ("coopnet_lobby_create(GAME_NAME,", "coopnet_lobby_create(lobby_game_name(gCoopNetPassword),"))
 
+# Direct connections: IPv4 underneath, see ps3/compat/socket_v4.h.
+edit("src/pc/network/socket/socket_linux.h",
+     ("#include <netdb.h>\n", "#include <netdb.h>\n#ifdef TARGET_PS3\n#include <stdio.h>\n#include \"socket_v4.h\"\n#endif\n"))
+edit("src/pc/network/socket/socket_linux.c",
+     ("socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);", """
+#ifdef TARGET_PS3
+        socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+#else
+        socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+#endif"""),
+     ("    // Set socket to dual-stack\n", "#ifndef TARGET_PS3\n    // Set socket to dual-stack\n"),
+     ("        return INVALID_SOCKET;\n    };\n", "        return INVALID_SOCKET;\n    };\n#endif\n"))
+edit("src/pc/network/socket/socket.c",
+     ("    int rc = bind(socket, (SOCKADDR *)&rxAddr, sizeof(rxAddr));\n", """#ifdef TARGET_PS3
+    int rc = v4_bind(socket, &rxAddr);
+#else
+    int rc = bind(socket, (SOCKADDR *)&rxAddr, sizeof(rxAddr));
+#endif
+"""),
+     ("    int rc = sendto(socket, (char*)buffer, bufferLength, 0, (struct sockaddr*)addr, addrSize);\n", """#ifdef TARGET_PS3
+    (void) addrSize;
+    int rc = v4_sendto(socket, buffer, bufferLength, addr);
+#else
+    int rc = sendto(socket, (char*)buffer, bufferLength, 0, (struct sockaddr*)addr, addrSize);
+#endif
+"""),
+     ("    int rc = recvfrom(socket, (char*)buffer, bufferLength, 0, (struct sockaddr*)rxAddr, &rxAddrSize);\n", """#ifdef TARGET_PS3
+    (void) rxAddrSize;
+    int rc = v4_recvfrom(socket, buffer, bufferLength, rxAddr);
+#else
+    int rc = recvfrom(socket, (char*)buffer, bufferLength, 0, (struct sockaddr*)rxAddr, &rxAddrSize);
+#endif
+"""),
+     ("static struct sockaddr_in6 sAddr[MAX_PLAYERS]", """#ifdef TARGET_PS3
+#define inet_ntop(af, addr, out, size) v4_ntop(addr, out, size)
+#endif
+static struct sockaddr_in6 sAddr[MAX_PLAYERS]"""))
+# Errors always reach the log.
+edit("src/pc/debuglog.h",
+     ("#define LOG_ERROR(...) (configDebugError ?", "#ifdef TARGET_PS3\n#define LOG_ERRORS true\n#else\n#define LOG_ERRORS configDebugError\n#endif\n#define LOG_ERROR(...) (LOG_ERRORS ?"))
+
 done.touch()
 print("patch-game: ok")
