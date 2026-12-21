@@ -7,7 +7,7 @@
 #include <sysutil/sysutil.h>
 #include "rsx_video.h"
 
-#define COMMAND_BYTES (1024 * 1024)
+#define COMMAND_BYTES (2 * 1024 * 1024)
 #define HOST_BYTES    (8 * 1024 * 1024) // commands, then the read-back copy
 #define BUFFERS 2
 #define LABEL 255

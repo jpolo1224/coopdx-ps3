@@ -54,7 +54,7 @@ static struct ShaderProgram *sProgram;
 static struct Texture *sTextures;
 static uint32_t sNumTextures, sMaxTextures;
 static int sBound[2] = { -1, -1 }, sTile;
-static uint32_t sFrame;
+static uint32_t sFrame, sDrawsSinceFlush;
 
 static uint32_t *sFpPool;
 static uint32_t sFpPoolOffset, sFpUsed, sFpGeneration = 1;
@@ -405,6 +405,9 @@ static void gfx_rsx_draw_triangles(float vbo[], size_t len, size_t tris) {
     sState.attr_mask = sProgram->attr_mask;
     rsxInvalidateVertexCache(gRsx);
     rsxDrawVertexArray(gRsx, GCM_TYPE_TRIANGLES, 0, tris * 3);
+    // Hand work over as it is written. The library never does that by itself: with more than a
+    // command buffer's worth in one frame it would wait forever for a GPU that was not told to start.
+    if (++sDrawsSinceFlush >= 16) { rsxFlushBuffer(gRsx); sDrawsSinceFlush = 0; }
 }
 
 static void gfx_rsx_init(void) {
