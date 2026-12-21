@@ -12,6 +12,9 @@
 #include <sys/mutex.h>
 #include <io/pad.h>
 #include <audio/audio.h>
+#include <net/net.h>
+#include <net/netctl.h>
+#include <sysmodule/sysmodule.h>
 #include "rsx_video.h"
 #include <ultra64.h>
 #include "pc/configfile.h"
@@ -65,7 +68,16 @@ const char *ps3_key_name(int code) {
 
 // ---------------------------------------------------------------- window
 
-static void window_init(const char *title) { (void) title; if (!rsx_video_init()) ps3_fatal("Could not start the display."); }
+static void net_start(void) {
+    int mod = sysModuleLoad(SYSMODULE_NET), net = netInitialize(), ctl = netCtlInit();
+    printf("network: module %x, sockets %x, info %x\n", mod, net, ctl);
+}
+
+static void window_init(const char *title) {
+    (void) title;
+    if (!rsx_video_init()) ps3_fatal("Could not start the display.");
+    net_start();
+}
 static void window_callbacks(kb_callback_t a, kb_callback_t b, void (*c)(void), void (*d)(char *), void (*e)(char *, int)) { (void) a; (void) b; (void) c; (void) d; (void) e; }
 static void window_scroll(void (*cb)(float, float)) { (void) cb; }
 static void window_main_loop(void (*frame)(void)) { frame(); if (rsx_video_quit_requested()) game_exit(); }
