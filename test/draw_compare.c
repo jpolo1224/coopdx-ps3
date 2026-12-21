@@ -190,8 +190,11 @@ int main(int argc, char **argv) {
     fclose(sOut); size_t compared = sTris;
     sTiming = true; seed = 7; scene(700, 40); clock_t a = clock(); for (int i = 0; i < 200; i++) { gfx_gpu_begin(); rsx_points_restart(); gfx_run_dl(dl); gfx_flush(); }
     double messy = (clock() - a) * 1000.0 / CLOCKS_PER_SEC / 200;
-    // like a detailed level: a few materials and matrices, many triangles
-    g = dl; gSPClearGeometryMode(g++, 0xFFFFFF); gSPSetGeometryMode(g++, G_LIGHTING | G_CULL_BACK | G_ZBUFFER); gSPSetLights1(g++, lig[0]);
+    double level[2];
+    // like a detailed level: a few materials and matrices, many triangles; then with a blend only the original can do
+    for (int odd = 0; odd < 2; odd++) {
+    g = dl; if (odd) { gDPSetCombineLERP(g++, TEXEL1, TEXEL0, LOD_FRACTION, TEXEL0, TEXEL1, TEXEL0, LOD_FRACTION, TEXEL0, COMBINED, 0, SHADE, 0, 0, 0, 0, SHADE); } else { gDPSetCombineMode(g++, G_CC_MODULATERGB, G_CC_MODULATERGB); }
+    gDPSetCycleType(g++, odd ? G_CYC_2CYCLE : G_CYC_1CYCLE); gSPClearGeometryMode(g++, 0xFFFFFF); gSPSetGeometryMode(g++, G_LIGHTING | G_CULL_BACK | G_ZBUFFER); gSPSetLights1(g++, lig[0]);
     for (int b = 0; b < 2500; b++) {
         if (b % 40 == 0) gSPMatrix(g++, &mtx[rnd(64)], G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
         if (b % 16 == 0) gDPSetPrimColor(g++, 0, 0, rnd(256), rnd(256), rnd(256), 255);
@@ -200,5 +203,6 @@ int main(int argc, char **argv) {
     }
     gSPEndDisplayList(g++);
     a = clock(); for (int i = 0; i < 100; i++) { gfx_gpu_begin(); rsx_points_restart(); gfx_run_dl(dl); gfx_flush(); }
-    printf("%zu triangles recorded, %zu from the graphics chip; speed: %.2f ms a messy frame, %.2f ms a detailed level\n", compared, sByGpu, messy, (clock() - a) * 1000.0 / CLOCKS_PER_SEC / 100);
+    level[odd] = (clock() - a) * 1000.0 / CLOCKS_PER_SEC / 100; }
+    printf("%zu triangles recorded, %zu from the graphics chip; speed: %.2f ms a messy frame, %.2f ms a detailed level, %.2f ms with an odd blend\n", compared, sByGpu, messy, level[0], level[1]);
 }

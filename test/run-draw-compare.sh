@@ -3,7 +3,7 @@
 # game/ps3/gfx_quick.h, and points handled by the graphics chip (gfx_gpu.h, with rsx_vp.c's program run here).
 # run-draw-compare.sh <patched coopdx folder> <scratch folder> [folder with ppu-types.h]
 set -e
-cd "$(dirname "$0")/.."; G=$1; O=$2; mkdir -p "$O"
+cd "$(dirname "$0")/.."; G=$1; O=$2; mkdir -p "$O"; rm -f "$O"/{long,quick,gpu}[01]{,.bin}
 F="-std=gnu17 -O2 -w -fno-strict-aliasing -fwrapv -fsigned-char -ffunction-sections -DTARGET_PS3=1 -DVERSION_US=1 -DF3DEX_GBI_2E=1 -DF3DEX_GBI_SHARED=1 -DNON_MATCHING=1 -DAVOID_UB=1 -D_LANGUAGE_C -DNO_SEGMENTED_MEMORY -I${3:-.} -Itest/stub -Igame/ps3 -I$G/include -I$G/build/us_pc/include -I$G/src -I$G -I$G/lib/lua/include"
 ${CC:-cc} -O2 test/draw_compare_diff.c -lm -o "$O/diff"
 for half in 0 1; do

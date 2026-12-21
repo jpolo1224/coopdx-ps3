@@ -360,12 +360,13 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx);
 
 static inline void OPTIMIZE_O3 gfx_any_tri1(uint8_t i1, uint8_t i2, uint8_t i3) {
     const struct GpuSlot *s1 = &sGpu.slot[i1], *s2 = &sGpu.slot[i2], *s3 = &sGpu.slot[i3];
-    if (s1->gpu & s2->gpu & s3->gpu) {
+    if ((s1->gpu & s2->gpu & s3->gpu) && !sGpuNever) {
         if (!sQuick.ready || sQuick.world_geometry != gShaderFlagsEnabled) {
             gfx_quick_forget();
             sGpu.setup_only = true;
             gfx_sp_tri1(i1, i2, i3);
             sGpu.setup_only = false;
+            sGpuNever = !sQuick.ready; // until the material changes
         }
         if (sQuick.ready && !sGpu.setup_used) { gfx_gpu_use_setup(); }
         if (sQuick.ready && sGpu.draw_ok) {

@@ -18,7 +18,8 @@ static double worst(const struct Tri *a, const struct Tri *b, double limit) {
     return w;
 }
 int main(int c, char **v) {
-    static struct Rec a, b; a.f = fopen(v[1], "rb"); b.f = fopen(v[2], "rb"); double limit = atof(v[3]), most = 0; long n = 0, skipped = 0, off = 0, far = 0;
+    static struct Rec a, b; a.f = fopen(v[1], "rb"); b.f = fopen(v[2], "rb"); if (!a.f || !b.f) { puts("FAIL: a recording is missing"); return 1; }
+    double limit = atof(v[3]), most = 0; long n = 0, skipped = 0, off = 0, far = 0;
     for (;;) {
         struct Tri *x = peek(&a, 0), *y = peek(&b, 0);
         if (!x && !y) break;
@@ -34,6 +35,7 @@ int main(int c, char **v) {
         if (w > most) most = w;
         off += w > 1e-4; far += w > 0.0041; n++; drop(&a, 1); drop(&b, 1);
     }
+    if (!n) { puts("FAIL: nothing was drawn"); return 1; }
     printf("same: %ld triangles, %ld with a rounding difference, %ld of them over one shade, largest %.2g, %ld edge-on ones left out by one side\n", n, off, far, most, skipped);
     return skipped > n / 2000 || far > n / 100;
 }

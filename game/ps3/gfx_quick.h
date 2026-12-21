@@ -21,9 +21,9 @@ static struct {
 static float sUnit[256];        // i / 255
 static float sSigned[256];      // (signed char) i
 
-static bool sGpuFast; // see gfx_gpu.h
+static bool sGpuFast, sGpuNever; // see gfx_gpu.h
 
-static inline void gfx_quick_forget(void) { sQuick.ready = sGpuFast = false; }
+static inline void gfx_quick_forget(void) { sQuick.ready = sGpuFast = sGpuNever = false; }
 
 static void gfx_quick_init(void) {
     if (sUnit[255] != 0) { return; }
