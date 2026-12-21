@@ -43,9 +43,15 @@ void ps3_fatal(const char *msg) {
     exit(1);
 }
 
+int execl(const char *path, const char *arg, ...) { (void) path; (void) arg; return -1; } // the PC updater
+
 // ---------------------------------------------------------------- clock
 
-uint64_t ps3_ticks(void) { return __gettime(); }
+uint64_t ps3_ticks(void) {
+    uint64_t t;
+    do __asm__ volatile("mftb %0" : "=r"(t)); while (!(uint32_t) t); // the Cell can read a zero low half
+    return t;
+}
 uint64_t ps3_tick_rate(void) { return sysGetTimebaseFrequency(); }
 
 const char *ps3_key_name(int code) {

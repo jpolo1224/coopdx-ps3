@@ -7,9 +7,8 @@ R=$1; MODE=$2; PART=${3:-0}; PARTS=${5:-1}; G=$R/ext/sm64coopdx; O=$R/build-game
 DIRS="src src/engine src/game src/audio src/menu src/buffers actors levels bin data assets sound src/pc src/pc/gfx src/pc/audio src/pc/controller src/pc/fs src/pc/fs/packtypes src/pc/mods src/pc/dev src/pc/network src/pc/network/packets src/pc/network/socket src/pc/network/coopnet src/pc/utils src/pc/utils/miniz src/pc/djui src/pc/lua src/pc/lua/utils src/goddard src/goddard/dynlists"
 { for d in $DIRS; do ls $d/*.c $d/*.cpp 2>/dev/null; done; ls levels/*/{leveldata,script,geo}.c build/us_pc/assets/*.c 2>/dev/null
   for f in alBnkfNew guLookAtRef guMtxF2L guNormalize guOrthoF guPerspectiveF guRotateF guScaleF guTranslateF ldiv; do echo lib/src/$f.c; done
-} | sort -u | grep -vE 'src/game/main\.c|gfx_(opengl|sdl|direct3d|dxgi)|audio_sdl|controller_sdl|controller_mouse|update_checker|crash_handler' > "$O/files"
-printf 'char gLastRemoteBhv[256] = "";\n' > "$O/crash_stub.c"
-{ echo "$O/crash_stub.c"; ls "$R"/game/ps3/*.c "$R"/ps3/compat/ps3compat.c "$R"/gen/src/*.c "$R"/gen/src/*.cpp; ls "$R"/ext/lua/src/*.c | grep -vE '/(lua|luac)\.c$'; } >> "$O/files"
+} | sort -u | grep -vE 'src/game/main\.c|gfx_(opengl|sdl|direct3d|dxgi)|audio_sdl|controller_sdl|controller_mouse|update_checker' > "$O/files"
+{ ls "$R"/game/ps3/*.c "$R"/ps3/compat/ps3compat.c "$R"/gen/src/*.c "$R"/gen/src/*.cpp; ls "$R"/ext/lua/src/*.c | grep -vE '/(lua|luac)\.c$'; } >> "$O/files"
 export O R CCACHE=$(command -v ccache)
 if [ "$MODE" != link ]; then
 # biggest files first, dealt out in turn, so the parts take about as long as each other
