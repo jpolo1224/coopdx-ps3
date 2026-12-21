@@ -97,9 +97,30 @@ edit("src/pc/controller/controller_entry_point.c",
      ("    &controller_sdl,\n    &controller_keyboard,\n", "#ifdef TARGET_PS3\n    &controller_ps3,\n#else\n    &controller_sdl,\n#endif\n    &controller_keyboard,\n"),
      ('#include "controller_sdl.h"\n', '#include "controller_sdl.h"\n#ifdef TARGET_PS3\nextern struct ControllerAPI controller_ps3;\n#endif\n'))
 
-# Use the player's ROM where they put it, without a second copy.
+# Use the player's ROM where they put it, without a second copy. This toolchain has no
+# std::filesystem, so the folder is walked with the game's own function.
 edit("src/pc/rom_checker.cpp",
-     ("            // Copy the rom to the user path\n", "#ifdef TARGET_PS3\n            destPath = romPath;\n#endif\n            // Copy the rom to the user path\n"))
+     ("#include <filesystem>\n", "#ifndef TARGET_PS3\n#include <filesystem>\n#endif\n#include <iomanip>\n"),
+     ("namespace fs = std::filesystem;\n", "#ifndef TARGET_PS3\nnamespace fs = std::filesystem;\n#endif\n"),
+     ("inline static void rename_tmp_folder() {\n", "inline static void rename_tmp_folder() {\n#ifndef TARGET_PS3\n"),
+     ("        fs::rename(oldPath, newPath);\n    }\n", "        fs::rename(oldPath, newPath);\n    }\n#endif\n"),
+     ("            // Copy the rom to the user path\n", "#ifdef TARGET_PS3\n            destPath = romPath;\n#else\n            // Copy the rom to the user path\n"),
+     ("                );\n            }\n", "                );\n            }\n#endif\n"),
+     ("inline static bool scan_path_for_rom(const char *dir) {\n", """#ifdef TARGET_PS3
+static bool check_rom_file(void *found, const char *path) {
+    if (path_ends_with(path, ".z64") && is_rom_valid(path)) { *(bool *) found = true; return false; }
+    return true;
+}
+#endif
+
+inline static bool scan_path_for_rom(const char *dir) {
+#ifdef TARGET_PS3
+    bool found = false;
+    fs_sys_walk(dir, check_rom_file, &found, false);
+    return found;
+#else
+"""),
+     ("            if (is_rom_valid(path)) { return true; }\n        }\n    }\n    return false;\n", "            if (is_rom_valid(path)) { return true; }\n        }\n    }\n    return false;\n#endif\n"))
 
 # DynOS files (mod models, levels, textures) are little-endian. Everything they hold is a plain
 # number or a struct of bytes, so swapping numbers here covers every reader.

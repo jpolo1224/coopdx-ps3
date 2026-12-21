@@ -14,7 +14,7 @@ export O R CCACHE=$(command -v ccache)
 if [ "$MODE" != link ]; then
 # biggest files first, dealt out in turn, so the parts take about as long as each other
 xargs ls -S < "$O/files" | awk -v p="$PART" -v n="$PARTS" '(NR-1)%n==p%n' > "$O/part"
-export FLAGS="-O2 -g1 -w -mcpu=cell -mminimal-toc -fno-strict-aliasing -fwrapv -fsigned-char -include $R/ps3/compat/ps3compat.h -I$R/ps3/compat -I$R/ps3 -I$R/ps3/sdl -I$R/game/ps3 -DLLONG_MAX=__LONG_LONG_MAX__ -DLLONG_MIN=-__LONG_LONG_MAX__-1LL -DULLONG_MAX=__LONG_LONG_MAX__*2ULL+1ULL -Iinclude -Ibuild/us_pc -Ibuild/us_pc/include -Isrc -I. -Isound -Ilib/lua/include -Ilib/coopnet/include -I$PSL1GHT/ppu/include -I$PS3DEV/portlibs/ppu/include -DVERSION_US=1 -DF3DEX_GBI_2E=1 -DF3DEX_GBI_SHARED=1 -DNON_MATCHING=1 -DAVOID_UB=1 -DCOOPNET -DTARGET_PS3=1 -D_LANGUAGE_C -DNO_SEGMENTED_MEMORY -DPS3_THREAD_STACK=1048576 -DMA_NO_RUNTIME_LINKING -DMA_ENABLE_ONLY_SPECIFIC_BACKENDS -DMA_ENABLE_NULL -DMA_NO_ENCODING"
+export FLAGS="-O2 -g1 -w -mcpu=cell -mminimal-toc -fno-strict-aliasing -fwrapv -fsigned-char -include $R/ps3/compat/ps3compat.h -I$R/ps3/compat -I$R/ps3 -I$R/ps3/sdl -I$R/game/ps3 -DLLONG_MAX=__LONG_LONG_MAX__ -DLLONG_MIN=-__LONG_LONG_MAX__-1LL -DULLONG_MAX=__LONG_LONG_MAX__*2ULL+1ULL -Iinclude -Ibuild/us_pc -Ibuild/us_pc/include -Isrc -I. -Isound -Ilib/lua/include -Ilib/coopnet/include -I$PSL1GHT/ppu/include -I$PS3DEV/portlibs/ppu/include -DVERSION_US=1 -DF3DEX_GBI_2E=1 -DF3DEX_GBI_SHARED=1 -DNON_MATCHING=1 -DAVOID_UB=1 -DCOOPNET -DTARGET_PS3=1 -D_LANGUAGE_C -DNO_SEGMENTED_MEMORY -DPS3_THREAD_STACK=1048576 -DMA_NO_RUNTIME_LINKING -DMA_ENABLE_ONLY_SPECIFIC_BACKENDS -DMA_ENABLE_NULL -DMA_NO_ENCODING -DJSON_HAS_FILESYSTEM=0 -DJSON_HAS_EXPERIMENTAL_FILESYSTEM=0"
 export NET="-O2 -g1 -w -mcpu=cell -mminimal-toc -include $R/ps3/compat/ps3compat.h -I$R/ps3/compat -I$R/ps3 -I$R/gen/include -I$R/gen/include/juice -I$PSL1GHT/ppu/include -I$PS3DEV/portlibs/ppu/include -DJUICE_STATIC -DNO_SERVER -DSHA_BIG_ENDIAN=1 -DLOGGING=1 -DPS3_THREAD_STACK=1048576"
 one() { f=$1; n=${f#$R/}; n=${n//\//_}
   case $f in "$R"/gen/*|"$R"/ps3/*) F=($NET '-DPS3_EXECUTABLE="/dev_hdd0/game/COOPDX001/USRDIR/EBOOT.BIN"');; *) F=($FLAGS);; esac
@@ -29,7 +29,7 @@ fi
 n=$(ls "$O"/*.o | wc -l); [ "$n" = "$(wc -l < "$O/files")" ] || { echo "== $n objects for $(wc -l < "$O/files") files"; exit 1; }
 ls "$O"/*.o > "$O/objs"
 "$PS3DEV"/ppu/bin/ppu-g++ -mcpu=cell -mhard-float -fmodulo-sched -ffunction-sections -fdata-sections -Wl,-Map,"$O/coopdx.map" -o "$R/coopdx.elf" @"$O/objs" \
-  -L"$PSL1GHT/ppu/lib" -L"$PS3DEV/portlibs/ppu/lib" -lrsx -lgcm_sys -lio -laudio -lnetctl -lnet -lsysmodule -lsysutil -lz -lstdc++fs -lrt -llv2 -lm > "$O/link.log" 2>&1
+  -L"$PSL1GHT/ppu/lib" -L"$PS3DEV/portlibs/ppu/lib" -lrsx -lgcm_sys -lio -laudio -lnetctl -lnet -lsysmodule -lsysutil -lz -lrt -llv2 -lm > "$O/link.log" 2>&1
 rc=$?
 if [ $rc != 0 ]; then echo "== link failed"; grep -oE "undefined reference to .*|cannot find .*|relocation truncated.*|multiple definition of [^;]*" "$O/link.log" | sort | uniq -c | sort -rn | head -80; tail -5 "$O/link.log"; exit 1; fi
 "$PS3DEV"/ppu/bin/ppu-size "$R/coopdx.elf"
