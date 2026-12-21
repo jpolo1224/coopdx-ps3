@@ -362,5 +362,11 @@ static struct sockaddr_in6 sAddr[MAX_PLAYERS]"""))
 edit("src/pc/debuglog.h",
      ("#define LOG_ERROR(...) (configDebugError ?", "#ifdef TARGET_PS3\n#define LOG_ERRORS true\n#else\n#define LOG_ERRORS configDebugError\n#endif\n#define LOG_ERROR(...) (LOG_ERRORS ?"))
 
+# A console is always full screen and in step with the display.
+edit("src/pc/djui/djui_panel_display.c",
+     ("        djui_checkbox_create(body, DLANG(DISPLAY, FULLSCREEN),", "#ifndef TARGET_PS3\n        djui_checkbox_create(body, DLANG(DISPLAY, FULLSCREEN),"),
+     ("        djui_checkbox_create(body, DLANG(DISPLAY, FORCE_4BY3),", "#endif\n        djui_checkbox_create(body, DLANG(DISPLAY, FORCE_4BY3),"),
+     ("        djui_checkbox_create(body, DLANG(DISPLAY, VSYNC), &configWindow.vsync, djui_panel_display_apply);\n", "#ifndef TARGET_PS3\n        djui_checkbox_create(body, DLANG(DISPLAY, VSYNC), &configWindow.vsync, djui_panel_display_apply);\n#endif\n"))
+
 done.touch()
 print("patch-game: ok")
