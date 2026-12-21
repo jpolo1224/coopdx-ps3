@@ -296,5 +296,14 @@ edit("src/game/game_init.c",
 #endif
 """))
 
+# Menus are laid out for a 1080p window; at 720p the tallest (the rules screen) loses its buttons
+# off the bottom. 0.75 is one of coopdx's own sizes. The Options menu can still pick another.
+edit("src/pc/djui/djui_gfx.c",
+     ("        gfx_get_dimensions(&windowWidth, &windowHeight);\n        return clamp(", """        gfx_get_dimensions(&windowWidth, &windowHeight);
+#ifdef TARGET_PS3
+        if (windowHeight <= 720) { return 0.75f; }
+#endif
+        return clamp("""))
+
 done.touch()
 print("patch-game: ok")

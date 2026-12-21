@@ -92,7 +92,8 @@ static bool set_mode(void) {
 static void set_target(uint32_t i) {
     gcmSurface s;
     memset(&s, 0, sizeof(s));
-    s.colorFormat = GCM_SURFACE_X8R8G8B8;
+    // Not X8R8G8B8: blending there makes RPCS3-based emulators read the screen back in the shader.
+    s.colorFormat = GCM_SURFACE_A8R8G8B8;
     s.colorTarget = GCM_SURFACE_TARGET_0;
     for (int c = 0; c < 4; c++) { s.colorLocation[c] = GCM_LOCATION_RSX; s.colorPitch[c] = 64; }
     s.colorOffset[0] = sColorOffset[i];
