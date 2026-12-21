@@ -2,7 +2,7 @@ name: survey
 # Compiles coopdx itself for PS3, file by file, to see what still needs porting. No ROM involved.
 on:
   push:
-    paths: ['ps3/**', 'tools/gen-game.sh', 'tools/survey.sh', 'game/**', '.github/workflows/survey.yml']
+    paths: ['ps3/**', 'tools/gen-game.sh', 'tools/survey.sh', 'tools/patch-game.py', 'game/**', '.github/workflows/survey.yml']
   workflow_dispatch:
 jobs:
   survey:
@@ -17,7 +17,9 @@ jobs:
           (apt-get update -qq && apt-get install -y -qq python3 git gcc g++ make bsdextrautils) 2>&1 | tail -2
           cpp --version | head -1
       - name: Sources
-        run: git clone -q --depth 1 --branch $COOPDX_REF https://github.com/coop-deluxe/sm64coopdx ext/sm64coopdx
+        run: |
+          git clone -q --depth 1 --branch $COOPDX_REF https://github.com/coop-deluxe/sm64coopdx ext/sm64coopdx
+          python3 tools/patch-game.py ext/sm64coopdx
       - name: Generate
         run: bash tools/gen-game.sh ext/sm64coopdx
       - name: Survey

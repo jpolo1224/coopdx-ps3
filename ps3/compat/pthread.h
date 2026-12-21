@@ -18,6 +18,9 @@ typedef struct { int type; } pthread_mutexattr_t;
 typedef struct ps3_pthread *pthread_t;
 typedef struct { int unused; } pthread_attr_t;
 
+typedef struct { int unused; } pthread_cond_t;
+typedef struct { int unused; } pthread_condattr_t;
+
 #define PTHREAD_MUTEX_NORMAL 0
 #define PTHREAD_MUTEX_RECURSIVE 1
 #define PTHREAD_MUTEX_DEFAULT PTHREAD_MUTEX_NORMAL
