@@ -16,6 +16,9 @@ void rsx_video_end_frame(void);    // shows it
 void rsx_video_finish(void);       // waits until the GPU is idle
 bool rsx_video_quit_requested(void);
 
+// Call before writing a batch of commands (a draw with all its state).
+void rsx_video_make_room(void);
+
 // Space for this frame's vertices, in GPU memory.
 float *rsx_vertex_alloc(uint32_t bytes, uint32_t *offset);
 

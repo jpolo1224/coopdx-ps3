@@ -7,8 +7,14 @@
 #include <sysutil/sysutil.h>
 #include "rsx_video.h"
 
-#define COMMAND_BYTES (2 * 1024 * 1024)
-#define HOST_BYTES    (8 * 1024 * 1024) // commands, then the read-back copy
+// Main memory the GPU can see: the library's small command buffer, ours, then the read-back copy.
+#define HOST_BYTES     (8 * 1024 * 1024)
+#define LIBRARY_BYTES  (64 * 1024)
+#define SEGMENTS       4
+#define SEGMENT_BYTES  (512 * 1024)
+#define SEGMENT_START  (1024 * 1024)
+#define READBACK_START (4 * 1024 * 1024)
+#define COMMAND_ROOM   4096 // words always left for whatever comes between two rsx_video_make_room calls
 #define BUFFERS 2
 #define LABEL 255
 
@@ -21,6 +27,8 @@ static uint8_t *sVertex[BUFFERS];
 static uint32_t sVertexOffset[BUFFERS], sVertexUsed;
 static uint32_t sBack, sLabel = 1, sFrameLabel[BUFFERS];
 static bool sFlipPending, sQuit;
+static uint32_t *sSegment[SEGMENTS], sSegmentOffset[SEGMENTS], sSegmentLabel[SEGMENTS];
+static int sCurrentSegment = SEGMENTS - 1;
 
 static void on_system_event(u64 status, u64 param, void *user) {
     (void) param; (void) user;
@@ -39,6 +47,23 @@ static void wait_label(uint32_t value) {
 }
 
 void rsx_video_finish(void) { wait_label(put_label()); }
+
+// Commands go through four blocks in turn. The library would do the same inside one buffer, but
+// its wrap-around hangs, so blocks are switched here, well before it would notice one is full.
+static void next_segment(bool first) {
+    int next = (sCurrentSegment + 1) % SEGMENTS;
+    if (!first) sSegmentLabel[sCurrentSegment] = put_label();
+    if (sSegmentLabel[next]) wait_label(sSegmentLabel[next]);
+    rsxSetJumpCommand(gRsx, sSegmentOffset[next]);
+    gRsx->begin = gRsx->current = sSegment[next];
+    gRsx->end = sSegment[next] + SEGMENT_BYTES / 4 - 4;
+    sCurrentSegment = next;
+    rsxFlushBuffer(gRsx);
+}
+
+void rsx_video_make_room(void) {
+    if (gRsx->end - gRsx->current < COMMAND_ROOM) next_segment(false);
+}
 
 static bool set_mode(void) {
     static const u32 modes[] = { VIDEO_RESOLUTION_720, VIDEO_RESOLUTION_1080, VIDEO_RESOLUTION_480, VIDEO_RESOLUTION_576 };
@@ -82,8 +107,16 @@ static void set_target(uint32_t i) {
 bool rsx_video_init(void) {
     void *host = memalign(1024 * 1024, HOST_BYTES);
     if (!host) return false;
-    rsxInit(&gRsx, COMMAND_BYTES, HOST_BYTES, host);
-    if (!gRsx || !set_mode()) return false;
+    rsxInit(&gRsx, LIBRARY_BYTES, HOST_BYTES, host);
+    if (!gRsx) return false;
+    for (int i = 0; i < SEGMENTS; i++) {
+        u32 offset;
+        sSegment[i] = (uint32_t *) ((uint8_t *) host + SEGMENT_START + i * SEGMENT_BYTES);
+        rsxAddressToOffset(sSegment[i], &offset);
+        sSegmentOffset[i] = offset;
+    }
+    next_segment(true);
+    if (!set_mode()) return false;
     gcmSetFlipMode(GCM_FLIP_VSYNC);
 
     uint32_t pitch = gRsxWidth * 4, bytes = pitch * ((gRsxHeight + 63) & ~63);
@@ -100,8 +133,8 @@ bool rsx_video_init(void) {
     rsxAddressToOffset(depth, &sDepthOffset);
 
     // only fits for the resolutions up to 720p; larger ones simply have no read-back
-    if (pitch * gRsxHeight <= HOST_BYTES - 2 * COMMAND_BYTES) {
-        sReadBack = (uint32_t *) ((uint8_t *) host + 2 * COMMAND_BYTES);
+    if (pitch * gRsxHeight <= HOST_BYTES - READBACK_START) {
+        sReadBack = (uint32_t *) ((uint8_t *) host + READBACK_START);
         rsxAddressToOffset(sReadBack, &sReadBackOffset);
     }
     sysUtilRegisterCallback(0, on_system_event, NULL);
@@ -115,10 +148,12 @@ void rsx_video_begin_frame(void) {
     // the GPU may still be reading the vertices written two frames ago
     if (sFrameLabel[sBack]) wait_label(sFrameLabel[sBack]);
     sVertexUsed = 0;
+    rsx_video_make_room();
     set_target(sBack);
 }
 
 void rsx_video_end_frame(void) {
+    rsx_video_make_room();
     if (sFlipPending) while (gcmGetFlipStatus()) usleep(100);
     gcmResetFlipStatus();
     sFrameLabel[sBack] = put_label();

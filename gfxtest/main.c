@@ -292,7 +292,7 @@ int main(void) {
         R->start_frame();
         draw();
         // the emulator may still be preparing shaders at first, so look more than once
-        if (!done && (frame == 5 || frame % 120 == 0)) {
+        if (!done && (frame == 5 || frame % 60 == 0)) {
             FILE *f = fopen(LOG, frame == 5 ? "w" : "a");
             if (f) { done = judge(f, frame); fclose(f); }
             done = judge(stdout, frame) || frame >= 1200;

@@ -384,6 +384,7 @@ static void gfx_rsx_set_scissor(int x, int y, int w, int h) {
 
 static void gfx_rsx_draw_triangles(float vbo[], size_t len, size_t tris) {
     if (!sProgram || !tris) return;
+    rsx_video_make_room();
     uint32_t offset;
     float *dst = rsx_vertex_alloc(len * sizeof(float), &offset);
     if (!dst) return;
@@ -405,8 +406,7 @@ static void gfx_rsx_draw_triangles(float vbo[], size_t len, size_t tris) {
     sState.attr_mask = sProgram->attr_mask;
     rsxInvalidateVertexCache(gRsx);
     rsxDrawVertexArray(gRsx, GCM_TYPE_TRIANGLES, 0, tris * 3);
-    // Hand work over as it is written. The library never does that by itself: with more than a
-    // command buffer's worth in one frame it would wait forever for a GPU that was not told to start.
+    // let the GPU start on it while the rest of the frame is being written
     if (++sDrawsSinceFlush >= 16) { rsxFlushBuffer(gRsx); sDrawsSinceFlush = 0; }
 }
 
