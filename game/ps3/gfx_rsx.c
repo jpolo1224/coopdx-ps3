@@ -6,6 +6,7 @@
 #include <rsx/nv40.h>
 #include "rsx_video.h"
 #include "rsx_fp.h"
+#include "rsx_vp.h"
 #include "packed_pixels.h"
 #ifndef _LANGUAGE_C
 #define _LANGUAGE_C
@@ -68,6 +69,8 @@ static struct {
     int vx, vy, vw, vh, sx, sy, sw, sh;
     bool dirty_program, dirty_textures;
     uint32_t attr_mask;
+    bool points_program;
+    int cull;
 } sState;
 
 // ---------------------------------------------------------------- raw commands
@@ -107,6 +110,51 @@ static void vp_mov(uint32_t *w, int out, int mask, bool constant, int index, int
     w[1] = src >> 9 | (constant ? 0 : index) << 8 | (constant ? index : 0) << 12 | 1 << 22;
     w[2] = none >> 11 | none << 6 | (src & 0x1FF) << 23;
     w[3] = last | out << 2 | 0x3F << 7 | mask << 13 | (none & 0x7FF) << 21;
+}
+
+#define PLAIN_PROGRAM 0
+#define POINTS_PROGRAM 16
+#define POINTS_ATTRS (1 << VP_ATTR_POS | 1 << VP_ATTR_COLOR | 1 << VP_ATTR_TEX)
+
+static void set_constants(uint32_t index, const float (*v)[4], uint32_t count) {
+    while (count) {
+        uint32_t n = count > 8 ? 8 : count, *p = begin(2 + n * 4);
+        p[0] = METHOD(NV40TCL_VP_UPLOAD_CONST_ID, 1 + n * 4);
+        p[1] = index;
+        memcpy(p + 2, v, n * 16);
+        gRsx->current = p + 2 + n * 4;
+        index += n; v += n; count -= n;
+    }
+}
+
+static void use_points_program(bool on) {
+    if (sState.points_program == on) return;
+    sState.points_program = on;
+    set_reg(NV40TCL_VP_START_FROM_ID, on ? POINTS_PROGRAM : PLAIN_PROGRAM);
+    set_reg(NV40TCL_VP_ATTRIB_EN, on ? POINTS_ATTRS : 0xFFF);
+}
+
+static void set_cull(int cull) { // 1 leaves out the front, 2 the back
+    if (sState.cull == cull) return;
+    sState.cull = cull;
+    rsxSetCullFaceEnable(gRsx, cull ? GCM_TRUE : GCM_FALSE);
+    if (cull) rsxSetCullFace(gRsx, cull == 1 ? GCM_CULL_FRONT : GCM_CULL_BACK);
+}
+
+static void load_points_program(void) {
+    static uint32_t code[128][4];
+    static int n;
+    if (!n) n = rsx_vp_build(code);
+    uint32_t *p = begin(2 + n * 5);
+    *p++ = METHOD(NV40TCL_VP_UPLOAD_FROM_ID, 1);
+    *p++ = POINTS_PROGRAM;
+    for (int i = 0; i < n; i++) {
+        *p++ = METHOD(NV40TCL_VP_UPLOAD_INST(0), 4);
+        memcpy(p, code[i], 16);
+        p += 4;
+    }
+    gRsx->current = p;
+    set_constants(VP_CONST_K, gVpK, 2);
 }
 
 static void load_vertex_program(void) {
@@ -383,6 +431,53 @@ static void gfx_rsx_set_scissor(int x, int y, int w, int h) {
     rsxSetScissor(gRsx, x0, y0, x1 > x0 ? x1 - x0 : 0, y1 > y0 ? y1 - y0 : 0);
 }
 
+static void prepare_draw(void) {
+    if (sState.dirty_textures) apply_textures();
+    if (sState.dirty_program || sState.dirty_textures || sProgram->cc.cm.world_geometry) apply_program();
+    if (sProgram->cc.cm.light_map || sState.dirty_program)
+        set_constant(CONST_MISC, gVertexColor[0] / 255.0f, gVertexColor[1] / 255.0f, gVertexColor[2] / 255.0f, (float) sFrame);
+    sState.dirty_program = sState.dirty_textures = false;
+}
+
+static void unbind_attrs(uint32_t used) {
+    for (uint32_t off = sState.attr_mask & ~used, i = 0; off; off >>= 1, i++)
+        if (off & 1) rsxBindVertexArrayAttrib(gRsx, i, 0, 0, 0, 0, GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
+    sState.attr_mask = used;
+}
+
+static void draw_done(void) { // let the GPU start on it while the rest of the frame is being written
+    if (++sDrawsSinceFlush >= 16) { rsxFlushBuffer(gRsx); sDrawsSinceFlush = 0; }
+}
+
+// The other half of gfx_gpu.h
+void rsx_points_block(uint32_t number, const float block[VP_BLOCK_VECTORS][4]) {
+    rsx_video_make_room();
+    set_constants(VP_CONST_BLOCKS + number * VP_BLOCK_VECTORS, block, VP_BLOCK_VECTORS);
+}
+
+void rsx_points_draw(const float draw[VP_DRAW_VECTORS][4], uint32_t base, const uint16_t *indices, uint32_t count, int cull) {
+    if (!sProgram || !count) return;
+    rsx_video_make_room();
+    uint32_t offset, points = rsx_points_offset(base);
+    void *dst = rsx_vertex_alloc(count * 2, &offset);
+    if (!dst) return;
+    memcpy(dst, indices, count * 2);
+    __asm__ volatile("sync");
+
+    prepare_draw();
+    use_points_program(true);
+    set_cull(cull);
+    set_constants(VP_CONST_DRAW, draw, VP_DRAW_VECTORS);
+    const int stride = RSX_POINT_WORDS * 4;
+    unbind_attrs(POINTS_ATTRS);
+    rsxBindVertexArrayAttrib(gRsx, VP_ATTR_POS, 0, points, stride, 3, GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
+    rsxBindVertexArrayAttrib(gRsx, VP_ATTR_TEX, 0, points + 12, stride, 3, 5 /* shorts as they are */, GCM_LOCATION_RSX);
+    rsxBindVertexArrayAttrib(gRsx, VP_ATTR_COLOR, 0, points + 20, stride, 4, 7 /* bytes as they are */, GCM_LOCATION_RSX);
+    rsxInvalidateVertexCache(gRsx);
+    rsxDrawIndexArray(gRsx, GCM_TYPE_TRIANGLES, offset, count, GCM_INDEX_TYPE_16B, GCM_LOCATION_RSX);
+    draw_done();
+}
+
 static void gfx_rsx_draw_triangles(float vbo[], size_t len, size_t tris) {
     if (!sProgram || !tris) return;
     rsx_video_make_room();
@@ -392,23 +487,17 @@ static void gfx_rsx_draw_triangles(float vbo[], size_t len, size_t tris) {
     memcpy(dst, vbo, len * sizeof(float));
     __asm__ volatile("sync");
 
-    if (sState.dirty_textures) apply_textures();
-    if (sState.dirty_program || sState.dirty_textures || sProgram->cc.cm.world_geometry) apply_program();
-    if (sProgram->cc.cm.light_map || sState.dirty_program)
-        set_constant(CONST_MISC, gVertexColor[0] / 255.0f, gVertexColor[1] / 255.0f, gVertexColor[2] / 255.0f, (float) sFrame);
-    sState.dirty_program = sState.dirty_textures = false;
-
+    prepare_draw();
+    use_points_program(false);
+    set_cull(0);
     for (int i = 0; i < sProgram->num_attrs; i++) {
         const struct Attr *a = &sProgram->attrs[i];
         rsxBindVertexArrayAttrib(gRsx, a->slot, 0, offset + a->offset * 4, sProgram->stride * 4, a->size, GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
     }
-    for (uint32_t off = sState.attr_mask & ~sProgram->attr_mask, i = 0; off; off >>= 1, i++)
-        if (off & 1) rsxBindVertexArrayAttrib(gRsx, i, 0, 0, 0, 0, GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
-    sState.attr_mask = sProgram->attr_mask;
+    unbind_attrs(sProgram->attr_mask);
     rsxInvalidateVertexCache(gRsx);
     rsxDrawVertexArray(gRsx, GCM_TYPE_TRIANGLES, 0, tris * 3);
-    // let the GPU start on it while the rest of the frame is being written
-    if (++sDrawsSinceFlush >= 16) { rsxFlushBuffer(gRsx); sDrawsSinceFlush = 0; }
+    draw_done();
 }
 
 static void gfx_rsx_init(void) {
@@ -426,6 +515,10 @@ static void gfx_rsx_start_frame(void) {
     free_old_textures(false);
     rsx_video_begin_frame();
     load_vertex_program();
+    load_points_program();
+    sState.points_program = false;
+    sState.cull = 0;
+    rsxSetFrontFace(gRsx, GCM_FRONTFACE_CCW);
     rsxSetColorMask(gRsx, GCM_COLOR_MASK_R | GCM_COLOR_MASK_G | GCM_COLOR_MASK_B | GCM_COLOR_MASK_A);
     rsxSetColorMaskMrt(gRsx, 0);
     rsxSetDepthFunc(gRsx, GCM_LEQUAL);

@@ -29,6 +29,7 @@ static uint32_t *sColor[BUFFERS], *sReadBack;
 static uint32_t sColorOffset[BUFFERS], sDepthOffset, sReadBackOffset;
 static uint8_t *sVertex[BUFFERS];
 static uint32_t sVertexOffset[BUFFERS], sVertexUsed;
+static uint32_t *sPoints[BUFFERS], sPointOffset[BUFFERS], sPointsUsed, sPointsGeneration = 1;
 static uint32_t sBack, sLabel = 1, sFrameLabel[BUFFERS];
 static bool sFlipPending, sQuit;
 static uint32_t *sSegment[SEGMENTS], sSegmentOffset[SEGMENTS], sSegmentLabel[SEGMENTS];
@@ -131,7 +132,9 @@ bool rsx_video_init(void) {
     for (int i = 0; i < BUFFERS; i++) {
         sColor[i] = rsxMemalign(64, bytes);
         sVertex[i] = rsxMemalign(128, RSX_VERTEX_BYTES);
-        if (!sColor[i] || !sVertex[i]) return false;
+        sPoints[i] = rsxMemalign(128, RSX_MAX_POINTS * RSX_POINT_WORDS * 4);
+        if (!sColor[i] || !sVertex[i] || !sPoints[i]) return false;
+        rsxAddressToOffset(sPoints[i], &sPointOffset[i]);
         rsxAddressToOffset(sColor[i], &sColorOffset[i]);
         rsxAddressToOffset(sVertex[i], &sVertexOffset[i]);
         gcmSetDisplayBuffer(i, sColorOffset[i], pitch, gRsxWidth, gRsxHeight);
@@ -158,6 +161,8 @@ void rsx_video_begin_frame(void) {
     // the GPU may still be reading the vertices written two frames ago
     if (sFrameLabel[sBack]) wait_label(sFrameLabel[sBack]);
     sVertexUsed = 0;
+    sPointsUsed = 0;
+    sPointsGeneration++;
     rsx_video_make_room();
     set_target(sBack);
 }
@@ -184,6 +189,23 @@ float *rsx_vertex_alloc(uint32_t bytes, uint32_t *offset) {
     *offset = sVertexOffset[sBack] + sVertexUsed;
     float *p = (float *) (sVertex[sBack] + sVertexUsed);
     sVertexUsed += bytes;
+    return p;
+}
+
+uint32_t rsx_points_generation(void) { return sPointsGeneration; }
+uint32_t rsx_points_used(void) { return sPointsUsed; }
+bool rsx_points_fit(uint32_t count) { return sPointsUsed + count <= RSX_MAX_POINTS; }
+uint32_t rsx_points_offset(uint32_t first) { return sPointOffset[sBack] + first * RSX_POINT_WORDS * 4; }
+
+void rsx_points_restart(void) {
+    rsx_video_finish();
+    sPointsUsed = 0;
+    sPointsGeneration++;
+}
+
+uint32_t *rsx_points_alloc(uint32_t count) {
+    uint32_t *p = sPoints[sBack] + sPointsUsed * RSX_POINT_WORDS;
+    sPointsUsed += count;
     return p;
 }
 

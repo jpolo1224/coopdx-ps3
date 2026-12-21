@@ -36,6 +36,8 @@ static float gfx_quick_shift(int shift) {
     return shift <= 10 ? 1.0f / (1 << shift) : (float) (1 << (16 - shift));
 }
 
+static void gfx_gpu_remember(const struct ColorCombiner *comb, int num_inputs, const bool used_textures[2]);
+
 // Called by the original once it has set everything up for a triangle
 static void gfx_quick_remember(const struct ColorCombiner *comb, uint8_t num_inputs, const bool used_textures[2]) {
     const struct CombineMode *cm = &comb->cm;
@@ -101,10 +103,13 @@ static void gfx_quick_remember(const struct ColorCombiner *comb, uint8_t num_inp
     }
 
     sQuick.num_floats = n;
+    gfx_gpu_remember(comb, num_inputs, used_textures);
     sQuick.half_z = gfx_rapi->z_is_from_0_to_1();
     sQuick.world_geometry = cm->world_geometry;
     sQuick.ready = true;
 }
+
+static inline bool gfx_gpu_pending(void);
 
 // Draws the triangle if the last one's setup still holds; false means the original has to do it
 static inline bool OPTIMIZE_O3 gfx_quick_tri1(uint8_t i1, uint8_t i2, uint8_t i3) {
@@ -130,6 +135,7 @@ static inline bool OPTIMIZE_O3 gfx_quick_tri1(uint8_t i1, uint8_t i2, uint8_t i3
         if (cull == G_CULL_FRONT ? side <= 0 : side >= 0) { return true; }
     }
 
+    if (gfx_gpu_pending()) { gfx_flush(); }
     const int n = sQuick.num_floats;
     float *out = &buf_vbo[buf_vbo_len];
     for (int i = 0; i < 3; i++, out += n) {
@@ -163,6 +169,17 @@ static inline bool OPTIMIZE_O3 gfx_quick_tri1(uint8_t i1, uint8_t i2, uint8_t i3
     return true;
 }
 
+static void gfx_quick_lights(int num_lights, bool gen) {
+    static const Light_t lookat_x = {{0, 0, 0}, 0, {0, 0, 0}, 0, {0, 127, 0}, 0};
+    static const Light_t lookat_y = {{0, 0, 0}, 0, {0, 0, 0}, 0, {127, 0, 0}, 0};
+    for (int i = 0; i < num_lights; i++) {
+        calculate_normal_dir(&rsp.current_lights[i], rsp.current_lights_coeffs[i], !gen);
+    }
+    calculate_normal_dir(&lookat_x, rsp.current_lookat_coeffs[0], !gen);
+    calculate_normal_dir(&lookat_y, rsp.current_lookat_coeffs[1], !gen);
+    rsp.lights_changed = false;
+}
+
 // Loads ordinary points; false means the original has to do it
 static bool OPTIMIZE_O3 gfx_quick_vertex(size_t count, size_t dest, const Vtx *vertices, bool luaVertexColor) {
 #ifdef NO_QUICK
@@ -180,14 +197,7 @@ static bool OPTIMIZE_O3 gfx_quick_vertex(size_t count, size_t dest, const Vtx *v
     if (lit) {
         if (num_lights < 0 || num_lights > MAX_LIGHTS) { return false; }
         if (rsp.lights_changed) {
-            static const Light_t lookat_x = {{0, 0, 0}, 0, {0, 0, 0}, 0, {0, 127, 0}, 0};
-            static const Light_t lookat_y = {{0, 0, 0}, 0, {0, 0, 0}, 0, {127, 0, 0}, 0};
-            for (int i = 0; i < num_lights; i++) {
-                calculate_normal_dir(&rsp.current_lights[i], rsp.current_lights_coeffs[i], !gen);
-            }
-            calculate_normal_dir(&lookat_x, rsp.current_lookat_coeffs[0], !gen);
-            calculate_normal_dir(&lookat_y, rsp.current_lookat_coeffs[1], !gen);
-            rsp.lights_changed = false;
+            gfx_quick_lights(num_lights, gen);
         }
         for (int c = 0; c < 3; c++) {
             ambient[c] = rsp.current_lights[num_lights].col[c] * sUnit[gLightingColor[1][c]];

@@ -654,14 +654,18 @@ edit("src/pc/djui/djui_base.c",
 # Ordinary points and triangles take a shorter path: see game/ps3/gfx_quick.h
 edit("src/pc/gfx/gfx_pc.c",
      ("static void OPTIMIZE_O3 gfx_sp_vertex(size_t n_vertices, size_t dest_index, const Vtx *vertices, bool luaVertexColor) {\n    if (!vertices) { return; }\n",
-      '#include "gfx_quick.h"\n\nstatic void OPTIMIZE_O3 gfx_sp_vertex(size_t n_vertices, size_t dest_index, const Vtx *vertices, bool luaVertexColor) {\n    if (!vertices) { return; }\n    if (gfx_quick_vertex(n_vertices, dest_index, vertices, luaVertexColor)) { return; }\n'),
-     ("    bool z_is_from_0_to_1 = gfx_rapi->z_is_from_0_to_1();\n", "    gfx_quick_remember(comb, num_inputs, used_textures);\n\n    bool z_is_from_0_to_1 = gfx_rapi->z_is_from_0_to_1();\n"),
+      '#include "gfx_quick.h"\n#include "gfx_gpu.h"\n\nstatic void OPTIMIZE_O3 gfx_sp_vertex(size_t n_vertices, size_t dest_index, const Vtx *vertices, bool luaVertexColor) {\n    if (!vertices) { return; }\n    if (gfx_gpu_vertex(n_vertices, dest_index, vertices, luaVertexColor)) { return; }\n    if (gfx_quick_vertex(n_vertices, dest_index, vertices, luaVertexColor)) { return; }\n'),
+     ("    bool z_is_from_0_to_1 = gfx_rapi->z_is_from_0_to_1();\n", "    gfx_quick_remember(comb, num_inputs, used_textures);\n    if (sGpu.setup_only) { return; }\n    if (gfx_gpu_pending()) { gfx_flush(); }\n\n    bool z_is_from_0_to_1 = gfx_rapi->z_is_from_0_to_1();\n"),
      ("    rsp.geometry_mode = geometry_mode_saved;\n    rdp.viewport = viewport_saved;\n", "    gfx_quick_forget();\n    rsp.geometry_mode = geometry_mode_saved;\n    rdp.viewport = viewport_saved;\n"),
-     ("        uint32_t opcode = cmd->words.w0 >> 24;\n\n        switch (opcode) {\n            // RSP commands:\n", "        uint32_t opcode = cmd->words.w0 >> 24;\n        if (!gfx_quick_keeps(opcode)) { gfx_quick_forget(); }\n\n        switch (opcode) {\n            // RSP commands:\n"),
-     ("            case (uint8_t)G_TRI1:\n#ifdef F3DEX_GBI_2\n                gfx_sp_tri1(", "            case (uint8_t)G_TRI1:\n#ifdef F3DEX_GBI_2\n                if (!gfx_quick_tri1(C0(16, 8) / 2, C0(8, 8) / 2, C0(0, 8) / 2)) gfx_sp_tri1("),
+     ("        uint32_t opcode = cmd->words.w0 >> 24;\n\n        switch (opcode) {\n            // RSP commands:\n", "        uint32_t opcode = cmd->words.w0 >> 24;\n        if (!gfx_quick_keeps(opcode)) { gfx_quick_forget(); }\n        if (!gfx_gpu_keeps(opcode)) { sGpu.dirty = true; }\n\n        switch (opcode) {\n            // RSP commands:\n"),
+     ("            case (uint8_t)G_TRI1:\n#ifdef F3DEX_GBI_2\n                gfx_sp_tri1(", "            case (uint8_t)G_TRI1:\n#ifdef F3DEX_GBI_2\n                gfx_any_tri1("),
      ("            case (uint8_t)G_TRI2:\n                gfx_sp_tri1(C0(16, 8) / 2, C0(8, 8) / 2, C0(0, 8) / 2);\n                gfx_sp_tri1(",
-      "            case (uint8_t)G_TRI2:\n                if (!gfx_quick_tri1(C0(16, 8) / 2, C0(8, 8) / 2, C0(0, 8) / 2)) gfx_sp_tri1(C0(16, 8) / 2, C0(8, 8) / 2, C0(0, 8) / 2);\n                if (!gfx_quick_tri1(C1(16, 8) / 2, C1(8, 8) / 2, C1(0, 8) / 2)) gfx_sp_tri1("),
-     ("    sHasInverseCameraMatrix = false;\n\n    //puts", "    sHasInverseCameraMatrix = false;\n    gfx_quick_forget();\n\n    //puts"))
+      "            case (uint8_t)G_TRI2:\n                gfx_any_tri1(C0(16, 8) / 2, C0(8, 8) / 2, C0(0, 8) / 2);\n                gfx_any_tri1("),
+     ("    sHasInverseCameraMatrix = false;\n\n    //puts", "    sHasInverseCameraMatrix = false;\n    gfx_gpu_begin();\n\n    //puts"),
+     ("static void gfx_flush(void) {\n", "static void gfx_gpu_flush(void);\nstatic void gfx_flush(void) {\n    gfx_gpu_flush();\n"),
+     ("    gfx_sp_tri1(vtx1_idx, vtx2_idx, vtx3_idx);\n    return;\n", "    gfx_any_tri1(vtx1_idx, vtx2_idx, vtx3_idx);\n    return;\n"),
+     ("    if (v1->clip_rej & v2->clip_rej & v3->clip_rej) {\n        // The whole", "    if (!sGpu.setup_only && (v1->clip_rej & v2->clip_rej & v3->clip_rej)) {\n        // The whole"),
+     ("    if ((rsp.geometry_mode & G_CULL_BOTH) != 0) {\n        float dx1", "    if (!sGpu.setup_only && (rsp.geometry_mode & G_CULL_BOTH) != 0) {\n        float dx1"))
 
 done.touch()
 print("patch-game: ok")

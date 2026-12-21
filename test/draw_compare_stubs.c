@@ -6,7 +6,8 @@
 unsigned int configFiltering = 1;
 bool configForce4By3, gGfxInited;
 unsigned char gLEAmbientColor[3];
-float gProjectionMaxNearValue = 5, gProjectionVanillaFarValue = 12800, gProjectionVanillaNearValue = 100;
+float gProjectionMaxNearValue = 5;
+short gProjectionVanillaFarValue = 12800, gProjectionVanillaNearValue = 100;
 int absi(int a) { return a < 0 ? -a : a; }
 void debug_context_begin(int c) { (void) c; }
 void debug_context_end(int c) { (void) c; }
