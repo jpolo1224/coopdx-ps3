@@ -1,0 +1,6 @@
+build/
+gen/
+ext/
+*.elf
+*.self
+*.pkg

@@ -1,0 +1,215 @@
+/* POSIX pieces PSL1GHT lacks, for libjuice and CoopNet on PS3. See ps3compat.h. */
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/systime.h>
+#include <lv2/thread.h>
+#include "pthread.h"
+#include "sys/ioctl.h"
+
+#undef fcntl
+#undef ioctl
+
+#define PS3_SOCKET_FD_MASK 0x40000000
+#ifndef SO_NBIO
+#define SO_NBIO 0x1100
+#endif
+
+/* Sockets: O_NONBLOCK and FIONBIO become SO_NBIO. Nothing else is asked of fcntl here. */
+static int nonblocking[1024];
+
+int ps3_fcntl(int fd, int cmd, ...) {
+	va_list ap;
+	va_start(ap, cmd);
+	int arg = (cmd == F_SETFL) ? va_arg(ap, int) : 0;
+	va_end(ap);
+	if (!(fd & PS3_SOCKET_FD_MASK)) { errno = ENOSYS; return -1; }
+	int idx = PS3_FD(fd) & 1023;
+	if (cmd == F_GETFL) return nonblocking[idx] ? O_NONBLOCK : 0;
+	if (cmd == F_SETFL) {
+		int on = (arg & O_NONBLOCK) ? 1 : 0;
+		if (setsockopt(fd, SOL_SOCKET, SO_NBIO, &on, sizeof(on)) < 0) return -1;
+		nonblocking[idx] = on;
+		return 0;
+	}
+	errno = EINVAL;
+	return -1;
+}
+
+int ps3_ioctl(int fd, unsigned long request, ...) {
+	va_list ap;
+	va_start(ap, request);
+	int *arg = va_arg(ap, int *);
+	va_end(ap);
+	if (request == FIONBIO && arg) {
+		int on = *arg ? 1 : 0;
+		if (setsockopt(fd, SOL_SOCKET, SO_NBIO, &on, sizeof(on)) < 0) return -1;
+		nonblocking[PS3_FD(fd) & 1023] = on;
+		return 0;
+	}
+	if (request == FIONREAD && arg) {
+		/* lv2 has no byte count for a socket: report plenty, and the non-blocking recv that
+		 * follows takes what is actually there. */
+		*arg = 65536;
+		return 0;
+	}
+	errno = EINVAL;
+	return -1;
+}
+
+/* IPv4 only: lv2 has no IPv6 sockets. */
+int getaddrinfo(const char *node, const char *service, const struct addrinfo *hints, struct addrinfo **res) {
+	*res = NULL;
+	if (hints && hints->ai_family != AF_UNSPEC && hints->ai_family != AF_INET) return EAI_FAMILY;
+	struct in_addr addr;
+	addr.s_addr = htonl(INADDR_ANY);
+	if (node) {
+		if (!inet_aton(node, &addr)) {
+			if (hints && (hints->ai_flags & AI_NUMERICHOST)) return EAI_NONAME;
+			struct hostent *he = gethostbyname(node);
+			if (!he || !he->h_addr_list || !he->h_addr_list[0]) return EAI_NONAME;
+			memcpy(&addr, he->h_addr_list[0], sizeof(addr));
+		}
+	} else if (!(hints && (hints->ai_flags & AI_PASSIVE))) {
+		addr.s_addr = htonl(INADDR_LOOPBACK);
+	}
+	int port = 0;
+	if (service) {
+		char *end = NULL;
+		long p = strtol(service, &end, 10);
+		if (!end || *end || p < 0 || p > 65535) return EAI_SERVICE;
+		port = (int)p;
+	}
+	struct addrinfo *ai = calloc(1, sizeof(struct addrinfo) + sizeof(struct sockaddr_in));
+	if (!ai) return EAI_MEMORY;
+	struct sockaddr_in *sin = (struct sockaddr_in *)(ai + 1);
+	sin->sin_family = AF_INET;
+	sin->sin_port = htons(port);
+	sin->sin_addr = addr;
+	ai->ai_family = AF_INET;
+	ai->ai_socktype = hints ? hints->ai_socktype : 0;
+	ai->ai_protocol = hints ? hints->ai_protocol : 0;
+	ai->ai_addrlen = sizeof(struct sockaddr_in);
+	ai->ai_addr = (struct sockaddr *)sin;
+	*res = ai;
+	return 0;
+}
+
+void freeaddrinfo(struct addrinfo *res) {
+	while (res) {
+		struct addrinfo *next = res->ai_next;
+		free(res);
+		res = next;
+	}
+}
+
+int getnameinfo(const struct sockaddr *sa, socklen_t salen, char *host, socklen_t hostlen,
+                char *serv, socklen_t servlen, int flags) {
+	(void)flags;
+	if (!sa || sa->sa_family != AF_INET || salen < (socklen_t)sizeof(struct sockaddr_in)) return EAI_FAMILY;
+	const struct sockaddr_in *sin = (const struct sockaddr_in *)sa;
+	if (host && hostlen) {
+		if (!inet_ntop(AF_INET, &sin->sin_addr, host, hostlen)) return EAI_FAIL;
+	}
+	if (serv && servlen) snprintf(serv, servlen, "%u", (unsigned)ntohs(sin->sin_port));
+	return 0;
+}
+
+const char *gai_strerror(int err) {
+	switch (err) {
+	case EAI_NONAME: return "name not found";
+	case EAI_FAMILY: return "address family not supported";
+	case EAI_SERVICE: return "bad service";
+	case EAI_MEMORY: return "out of memory";
+	default: return "address lookup failed";
+	}
+}
+
+/* lv2's clock is the only one: good enough for both realtime and monotonic uses here. */
+int __attribute__((weak)) clock_gettime(clockid_t clk, struct timespec *ts) {
+	(void)clk;
+	u64 sec = 0, nsec = 0;
+	sysGetCurrentTime(&sec, &nsec);
+	ts->tv_sec = (time_t)sec;
+	ts->tv_nsec = (long)nsec;
+	return 0;
+}
+
+/* pthreads on lv2 */
+int pthread_mutexattr_init(pthread_mutexattr_t *a) { a->type = PTHREAD_MUTEX_NORMAL; return 0; }
+int pthread_mutexattr_settype(pthread_mutexattr_t *a, int type) { a->type = type; return 0; }
+int pthread_mutexattr_destroy(pthread_mutexattr_t *a) { (void)a; return 0; }
+
+static int mutex_create(pthread_mutex_t *m) {
+	sys_mutex_attr_t attr;
+	sysMutexAttrInitialize(attr);
+	/* Recursive always: lv2 returns EDEADLK where a plain pthread mutex would hang, and
+	 * libjuice's callers never rely on that hang. */
+	attr.attr_recursive = SYS_MUTEX_ATTR_RECURSIVE;
+	return sysMutexCreate(&m->id, &attr);
+}
+
+int pthread_mutex_init(pthread_mutex_t *m, const pthread_mutexattr_t *a) {
+	m->type = a ? a->type : PTHREAD_MUTEX_NORMAL;
+	if (mutex_create(m) != 0) return EAGAIN;
+	m->state = 2;
+	return 0;
+}
+
+static void mutex_ready(pthread_mutex_t *m) {
+	if (m->state == 2) return;
+	if (__sync_bool_compare_and_swap(&m->state, 0, 1)) {
+		mutex_create(m);
+		__sync_synchronize();
+		m->state = 2;
+		return;
+	}
+	while (m->state != 2) sysThreadYield();
+}
+
+int pthread_mutex_lock(pthread_mutex_t *m) { mutex_ready(m); return sysMutexLock(m->id, 0) ? EINVAL : 0; }
+int pthread_mutex_unlock(pthread_mutex_t *m) { return sysMutexUnlock(m->id) ? EPERM : 0; }
+int pthread_mutex_destroy(pthread_mutex_t *m) {
+	if (m->state == 2) sysMutexDestroy(m->id);
+	m->state = 0;
+	return 0;
+}
+
+struct ps3_pthread {
+	sys_ppu_thread_t id;
+	void *(*fn)(void *);
+	void *arg;
+	void *ret;
+};
+
+static void thread_entry(void *p) {
+	struct ps3_pthread *t = (struct ps3_pthread *)p;
+	t->ret = t->fn(t->arg);
+	sysThreadExit(0);
+}
+
+int pthread_create(pthread_t *out, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
+	(void)attr;
+	struct ps3_pthread *t = calloc(1, sizeof(*t));
+	if (!t) return EAGAIN;
+	t->fn = fn;
+	t->arg = arg;
+	if (sysThreadCreate(&t->id, thread_entry, t, 1000, 256 * 1024, THREAD_JOINABLE, (char *)"juice") != 0) {
+		free(t);
+		return EAGAIN;
+	}
+	*out = t;
+	return 0;
+}
+
+int pthread_join(pthread_t t, void **ret) {
+	u64 rv = 0;
+	sysThreadJoin(t->id, &rv);
+	if (ret) *ret = t->ret;
+	free(t);
+	return 0;
+}

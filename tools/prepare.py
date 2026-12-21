@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Lay out libjuice and CoopNet for the PS3 build, with the few source edits they need.
+
+ext/libjuice and ext/coopnet are pinned upstream checkouts; nothing in them is edited. The
+build reads copies in gen/: libjuice's files renamed juice_*.c (CoopNet has a server.cpp too,
+and libjuice's server.c would collide with it), CoopNet's with the edits below."""
+import pathlib, re, shutil, sys
+
+root = pathlib.Path(__file__).resolve().parent.parent
+gen = root / "gen"
+shutil.rmtree(gen, ignore_errors=True)
+(gen / "src").mkdir(parents=True)
+(gen / "include").mkdir()
+
+def edit(text, old, new, count=1, name=""):
+    n = text.count(old)
+    if n != count:
+        sys.exit(f"prepare: {name}: expected {count} of {old[:60]!r}, found {n}")
+    return text.replace(old, new)
+
+# libjuice: every source but the TURN server, which a client does not need (NO_SERVER).
+juice = root / "ext/libjuice"
+for c in sorted((juice / "src").glob("*.c")):
+    if c.name == "server.c":
+        continue
+    shutil.copy(c, gen / "src" / f"juice_{c.name}")
+for h in (juice / "src").glob("*.h"):
+    shutil.copy(h, gen / "include" / h.name)
+shutil.copytree(juice / "include/juice", gen / "include/juice")
+
+# CoopNet client and common code.
+cn = root / "ext/coopnet/common"
+for f in sorted(cn.iterdir()):
+    if f.suffix not in (".cpp", ".hpp", ".h"):
+        continue
+    text = f.read_text()
+    if f.name == "mpacket.cpp":
+        text = edit(text, '#include "mpacket.hpp"\n', '#include "mpacket.hpp"\n#include "cn_wire.hpp"\n', name=f.name)
+        text = edit(text, "    // send data buffer\n", "    cn_wire_out(data);\n\n    // send data buffer\n", name=f.name)
+        # Process() converts the packet in place first; Read() only peeks at the header to frame it.
+        text = edit(text, "void MPacket::Process(Connection* connection, uint8_t* aData) {\n    // extract variables from data\n    MPacketHeader header = *(MPacketHeader*)aData;",
+                    "void MPacket::Process(Connection* connection, uint8_t* aData) {\n    cn_wire_in(aData);\n\n    // extract variables from data\n    MPacketHeader header = *(MPacketHeader*)aData;", name=f.name)
+        text = edit(text, "    while (true) {\n        MPacketHeader header = *(MPacketHeader*)aData;",
+                    "    while (true) {\n        if (*aDataSize < (int64_t)sizeof(MPacketHeader)) { return; }\n        MPacketHeader header = cn_wire_header(aData);", name=f.name)
+    if f.name == "utils.cpp":
+        text = edit(text, "#include <filesystem>\n", "", name=f.name)
+    if f.name == "socket.cpp":
+        # Neither the Linux nor the macOS way to read a MAC address exists on PS3, and
+        # getifaddrs fails there anyway: give the loop a body that compiles and skips.
+        text = edit(text, "            const unsigned char* hw = (unsigned char*)LLADDR(sdl);\n#endif\n",
+                    "            const unsigned char* hw = (unsigned char*)LLADDR(sdl);\n#else\n            const unsigned char* hw = nullptr;\n            continue;\n#endif\n", name=f.name)
+    out = gen / ("src" if f.suffix == ".cpp" else "include") / f.name
+    out.write_text(text)
+
+print("prepare: ok,", len(list((gen / "src").iterdir())), "sources")

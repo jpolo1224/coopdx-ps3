@@ -1,0 +1,36 @@
+name: build
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  ps3:
+    runs-on: ubuntu-latest
+    container: zeldin/ps3dev-docker:latest
+    env:
+      LIBJUICE_REF: 1e9b6038b721667523a0efd9fae35ac47a0d02ff   # v1.6.2
+      COOPNET_REF: 9d9b3dd4e87dba2fa3ca542ae32b73f43df32b0e
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          echo "PS3DEV=$PS3DEV PSL1GHT=$PSL1GHT"
+          ppu-gcc --version | head -1 || powerpc64-ps3-elf-gcc --version | head -1
+          command -v python3 || (apt-get update -qq && apt-get install -y -qq python3 git)
+      - name: Sources
+        run: |
+          git clone -q https://github.com/paullouisageneau/libjuice ext/libjuice
+          git -C ext/libjuice checkout -q $LIBJUICE_REF
+          git clone -q https://github.com/coop-deluxe/coopnet ext/coopnet
+          git -C ext/coopnet checkout -q $COOPNET_REF
+          python3 tools/prepare.py
+      - name: Build
+        run: make pkg -k 2>&1 | tee build.log; test -f coopnet-test.pkg
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coopnet-test
+          path: |
+            coopnet-test.pkg
+            coopnet-test.self
+            coopnet-test.elf
+            build.log
