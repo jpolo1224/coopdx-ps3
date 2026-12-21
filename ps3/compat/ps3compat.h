@@ -70,6 +70,9 @@ struct sockaddr_storage {
 #define EAI_SERVICE  -8
 #define EAI_SOCKTYPE -7
 #endif
+#ifndef AI_NUMERICSERV
+#define AI_NUMERICSERV 0x0400
+#endif
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
 #endif
