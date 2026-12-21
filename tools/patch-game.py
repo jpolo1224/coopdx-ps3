@@ -331,7 +331,16 @@ edit("src/pc/network/socket/socket_linux.c",
 #else
         socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
 #endif"""),
-     ("    // Set socket to dual-stack\n", "#ifndef TARGET_PS3\n    // Set socket to dual-stack\n"),
+     ("    // Set socket to dual-stack\n", """#ifdef TARGET_PS3
+    // A PS3 socket holds 9 KB unless asked for more, and drops what comes on top. A player joining
+    // with a big mod answers hundreds of packets at once. 512 KB is the most it allows.
+    int received = 512 * 1024;
+    if (setsockopt(sock, SOL_SOCKET, SO_RCVBUF, &received, sizeof(received)) < 0) {
+        LOG_ERROR("setsockopt(SO_RCVBUF) failed with error %d", SOCKET_LAST_ERROR);
+    }
+#else
+    // Set socket to dual-stack
+"""),
      ("        return INVALID_SOCKET;\n    };\n", "        return INVALID_SOCKET;\n    };\n#endif\n"))
 edit("src/pc/network/socket/socket.c",
      ("    int rc = bind(socket, (SOCKADDR *)&rxAddr, sizeof(rxAddr));\n", """#ifdef TARGET_PS3
