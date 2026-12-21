@@ -210,6 +210,8 @@ struct GfxWindowManagerAPI gfx_ps3 = {
 
 // ---------------------------------------------------------------- sound: 32 kHz stereo in, 48 kHz out
 
+void smlua_audio_custom_mix(float *out, u32 frames); // sounds from mods
+
 #define RING 16384 // frames, power of two
 static s16 sRing[RING][2];
 static volatile u32 sRingWrite, sRingRead;
@@ -235,6 +237,10 @@ static void audio_loop(void *arg) {
             third += 2;
             if (third >= 3) { third -= 3; sRingRead++; }
         }
+        smlua_audio_custom_mix(out, AUDIO_BLOCK_SAMPLES);
+        for (int i = 0; i < AUDIO_BLOCK_SAMPLES * 2; i++) {
+            if (out[i] > 1.0f) out[i] = 1.0f; else if (out[i] < -1.0f) out[i] = -1.0f;
+        }
         block = (block + 1) % sAudioConfig.numBlocks;
     }
     sysThreadExit(0);
@@ -245,7 +251,7 @@ static bool audio_start(void) {
     if (audioInit() || audioPortOpen(&param, &sAudioPort) || audioGetPortConfig(sAudioPort, &sAudioConfig)) return false;
     if (audioPortStart(sAudioPort)) return false;
     sAudioRunning = true;
-    return sysThreadCreate(&sAudioThreadId, audio_loop, NULL, 500, 64 * 1024, THREAD_JOINABLE, (char *) "coopdx audio") == 0;
+    return sysThreadCreate(&sAudioThreadId, audio_loop, NULL, 500, 256 * 1024, THREAD_JOINABLE, (char *) "coopdx audio") == 0;
 }
 static int audio_buffered(void) { return (int) (sRingWrite - sRingRead); }
 static int audio_desired(void) { return 1100; }

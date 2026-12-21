@@ -2,14 +2,14 @@ name: scripts
 # Models and levels must read the same on a PC and on a big-endian CPU.
 on:
   push:
-    paths: ['test/script_order.c', 'test/run-script-order.sh', 'tools/patch-game.py', '.github/workflows/scripts.yml']
+    paths: ['test/script_order.c', 'test/run-script-order.sh', 'test/mod_sound.c', 'test/run-mod-sound.sh', 'test/compare-sound.py', 'tools/patch-game.py', '.github/workflows/scripts.yml']
   workflow_dispatch:
 jobs:
   order:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: (sudo apt-get update -qq && sudo apt-get install -y -qq gcc-powerpc64-linux-gnu libc6-dev-ppc64-cross qemu-user) 2>&1 | tail -2
+      - run: (sudo apt-get update -qq && sudo apt-get install -y -qq gcc-powerpc64-linux-gnu libc6-dev-ppc64-cross qemu-user ffmpeg) 2>&1 | tail -2
       - name: Compare
         shell: bash
         run: |
@@ -19,3 +19,13 @@ jobs:
           bash test/run-script-order.sh "powerpc64-linux-gnu-gcc -static" ppc qemu-ppc64
           wc -l pc.txt ppc.txt; test "$(wc -l < pc.txt)" -gt 100
           diff pc.txt ppc.txt && echo "same on both"
+      - name: Sounds from mods
+        shell: bash
+        run: |
+          O=ext/sm64coopdx/mods/arena/sound; mkdir -p snd
+          ffmpeg -v error -ss 5 -t 6 -i $O/snow.ogg -ar 44100 -c:a libvorbis snd/a.ogg
+          ffmpeg -v error -ss 5 -t 5 -i $O/city.ogg -ar 32000 -c:a libmp3lame snd/b.mp3
+          ffmpeg -v error -ss 9 -t 4 -i $O/rainbow.ogg -ar 22050 -ac 1 -c:a pcm_s16be snd/c.aiff
+          bash test/run-mod-sound.sh gcc pc "" snd/*
+          EXTRA=-DSTB_VORBIS_BIG_ENDIAN bash test/run-mod-sound.sh "powerpc64-linux-gnu-gcc -static" ppc qemu-ppc64 snd/*
+          python3 test/compare-sound.py

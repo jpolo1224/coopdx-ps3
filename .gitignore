@@ -23,3 +23,6 @@ order-*
 pc.txt
 ppc.txt
 mac.txt
+sound-*
+*.pcm
+snd/

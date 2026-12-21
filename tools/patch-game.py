@@ -456,5 +456,41 @@ for name in ("geo", "lvl", "behavior"):
          ("aFile->Write<u32>(*((u32 *) _Head));", "aFile->Write<u32>((u32) *_Head);"))
 edit("data/dynos_bin_pointer.cpp", ("u32 index = *((u32*)aPtr);", "u32 index = (u32) *((uintptr_t*)aPtr);"))
 
+# Sounds and music from mods: the engine runs without a device of its own, and the PS3 audio thread mixes it in.
+edit("src/pc/lua/utils/smlua_audio_utils.c",
+     ("static bool sModAudioShuttingDown = false;\n", """static bool sModAudioShuttingDown = false;
+
+#include <pthread.h>
+static pthread_mutex_t sModMixMutex = PTHREAD_MUTEX_INITIALIZER;
+static bool sModMixReady = false;
+
+// Called from the audio thread: adds what mods are playing to a block of 48 kHz stereo.
+void smlua_audio_custom_mix(float *out, u32 frames) {
+    static float mix[512 * 2];
+    if (!sModMixReady || frames > 512) { return; }
+    pthread_mutex_lock(&sModMixMutex);
+    ma_uint64 got = 0;
+    if (sModMixReady && ma_engine_read_pcm_frames(&sModAudioEngine, mix, frames, &got) == MA_SUCCESS) {
+        for (u32 i = 0; i < got * 2; i++) { out[i] += mix[i]; }
+    }
+    pthread_mutex_unlock(&sModMixMutex);
+}
+"""),
+     ("    ma_result result = ma_engine_init(NULL, &sModAudioEngine);\n", """    ma_engine_config config = ma_engine_config_init();
+    config.channels = 2;
+    config.sampleRate = 48000;
+    ma_result result = ma_engine_init(&config, &sModAudioEngine);
+    pthread_mutex_lock(&sModMixMutex);
+    sModMixReady = (result == MA_SUCCESS);
+    pthread_mutex_unlock(&sModMixMutex);
+"""),
+     ("        ma_engine_uninit(&sModAudioEngine);\n", """        pthread_mutex_lock(&sModMixMutex);
+        sModMixReady = false;
+        pthread_mutex_unlock(&sModMixMutex);
+        ma_engine_uninit(&sModAudioEngine);
+"""))
+# A thread waiting on a spin lock has to let the other one run.
+edit("src/pc/utils/miniaudio.c", ("static MA_INLINE void ma_yield(void)\n{\n", "static MA_INLINE void ma_yield(void)\n{\n    usleep(20);\n"))
+
 done.touch()
 print("patch-game: ok")
