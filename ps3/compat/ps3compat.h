@@ -85,6 +85,7 @@ extern "C" {
 #endif
 
 int ps3_fcntl(int fd, int cmd, ...);
+int pipe(int fds[2]);
 int ps3_ioctl(int fd, unsigned long request, ...);
 int getaddrinfo(const char *node, const char *service, const struct addrinfo *hints, struct addrinfo **res);
 void freeaddrinfo(struct addrinfo *res);

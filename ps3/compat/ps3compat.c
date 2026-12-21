@@ -61,6 +61,35 @@ int ps3_ioctl(int fd, unsigned long request, ...) {
 	return -1;
 }
 
+/* lv2 has no pipes. libjuice uses one to wake its poll() thread, and poll() here takes sockets
+ * only, so: two UDP sockets on loopback, the write end connected to the read end. PSL1GHT's
+ * read(), write() and close() all accept sockets. */
+int pipe(int fds[2]) {
+	struct sockaddr_in addr;
+	socklen_t len = sizeof(addr);
+	int saved;
+	int in = socket(AF_INET, SOCK_DGRAM, 0);
+	int out = socket(AF_INET, SOCK_DGRAM, 0);
+	if (in < 0 || out < 0) goto fail;
+	memset(&addr, 0, sizeof(addr));
+	addr.sin_len = sizeof(addr);
+	addr.sin_family = AF_INET;
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	if (bind(in, (struct sockaddr *)&addr, sizeof(addr)) < 0) goto fail;
+	if (getsockname(in, (struct sockaddr *)&addr, &len) < 0) goto fail;
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	if (connect(out, (struct sockaddr *)&addr, sizeof(addr)) < 0) goto fail;
+	fds[0] = in;
+	fds[1] = out;
+	return 0;
+fail:
+	saved = errno;
+	if (in >= 0) close(in);
+	if (out >= 0) close(out);
+	errno = saved;
+	return -1;
+}
+
 /* IPv4 only: lv2 has no IPv6 sockets. */
 int getaddrinfo(const char *node, const char *service, const struct addrinfo *hints, struct addrinfo **res) {
 	*res = NULL;

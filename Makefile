@@ -22,7 +22,7 @@ CXXFLAGS	=	$(CFLAGS) -std=gnu++17 -include $(CURDIR)/../ps3/compat/ps3_mutex.hpp
 
 LDFLAGS		=	$(MACHDEP) -Wl,-Map,$(notdir $@).map
 
-LIBS		:=	-lnet -lsysmodule -lsysutil -lrt -llv2 -lm
+LIBS		:=	-lnetctl -lnet -lsysmodule -lsysutil -lrt -llv2 -lm
 
 LIBDIRS		:=	$(PORTLIBS)
 
