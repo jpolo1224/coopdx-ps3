@@ -7,3 +7,7 @@ ext/
 build-mac/
 out/
 run/
+*.z64
+*.n64
+*.v64
+baserom*
