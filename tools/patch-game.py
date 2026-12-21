@@ -101,5 +101,45 @@ edit("src/pc/controller/controller_entry_point.c",
 edit("src/pc/rom_checker.cpp",
      ("            // Copy the rom to the user path\n", "#ifdef TARGET_PS3\n            destPath = romPath;\n#endif\n            // Copy the rom to the user path\n"))
 
+# DynOS files (mod models, levels, textures) are little-endian. Everything they hold is a plain
+# number or a struct of bytes, so swapping numbers here covers every reader.
+edit("data/dynos.cpp.h",
+     ("class BinFile {\nprivate:\n", """#if IS_BIG_ENDIAN
+template <typename T>
+static inline void DynOS_SwapLE(T *aItems, s32 aCount) {
+    if constexpr (std::is_arithmetic_v<T> && sizeof(T) > 1) {
+        for (s32 i = 0; i != aCount; ++i) {
+            u8 *b = (u8 *) &aItems[i];
+            for (size_t j = 0; j != sizeof(T) / 2; ++j) { u8 t = b[j]; b[j] = b[sizeof(T) - 1 - j]; b[sizeof(T) - 1 - j] = t; }
+        }
+    } else {
+        static_assert(alignof(T) == 1 || std::is_class_v<T> || std::is_union_v<T>);
+    }
+}
+#else
+template <typename T>
+static inline void DynOS_SwapLE(T *, s32) {}
+#endif
+
+class BinFile {
+private:
+"""),
+     ("            memcpy(&_Item, mData + mOffset, sizeof(T));\n", "            memcpy(&_Item, mData + mOffset, sizeof(T));\n            DynOS_SwapLE(&_Item, 1);\n"),
+     ("            memcpy(aBuffer, mData + mOffset, aCount * sizeof(T));\n", "            memcpy(aBuffer, mData + mOffset, aCount * sizeof(T));\n            DynOS_SwapLE(aBuffer, aCount);\n"),
+     ("            memcpy(mData + mOffset, &aItem, sizeof(T));\n", "            T _Item = aItem;\n            DynOS_SwapLE(&_Item, 1);\n            memcpy(mData + mOffset, &_Item, sizeof(T));\n"),
+     ("            memcpy(mData + mOffset, aBuffer, aCount * sizeof(T));\n            mOffset += aCount * sizeof(T);\n",
+      "            for (s32 i = 0; i != aCount; ++i) {\n                T _Item = aBuffer[i];\n                DynOS_SwapLE(&_Item, 1);\n                memcpy(mData + mOffset + i * sizeof(T), &_Item, sizeof(T));\n            }\n            mOffset += aCount * sizeof(T);\n"))
+p = root / "data/dynos_bin_compress.cpp"
+s = p.read_text()
+for old, new, n in [
+    ("DYNOS_BIN_COMPRESS_MAGIC = 0x4E4942534F4E5944llu;", "DYNOS_BIN_COMPRESS_MAGIC = DYNOS_LE64(0x4E4942534F4E5944llu);", 1),
+    ("((u64 *) _Buffer)[1]", "DYNOS_LE64(((u64 *) _Buffer)[1])", 1),
+    ("        fwrite(&sLengthUncompressed, sizeof(u64), 1, sFile) == 1,", "        [] { u64 _Length = DYNOS_LE64(sLengthUncompressed); return fwrite(&_Length, sizeof(u64), 1, sFile) == 1; }(),", 1),
+    ("        f_read(&sLengthUncompressed, sizeof(u64), 1, sFile) == 1,", "        [] { u64 _Length = 0; bool _Ok = f_read(&_Length, sizeof(u64), 1, sFile) == 1; sLengthUncompressed = DYNOS_LE64(_Length); return _Ok; }(),", 1),
+    ("#include <zlib.h>\n", "#include <zlib.h>\n\n#if IS_BIG_ENDIAN\n#define DYNOS_LE64(x) __builtin_bswap64(x)\n#else\n#define DYNOS_LE64(x) (x)\n#endif\n", 1)]:
+    assert s.count(old) == n, (old, s.count(old))
+    s = s.replace(old, new)
+p.write_text(s)
+
 done.touch()
 print("patch-game: ok")

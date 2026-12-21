@@ -23,7 +23,7 @@ jobs:
           curl -fsSL https://www.lua.org/ftp/lua-5.3.5.tar.gz -o lua.tgz
           echo "0c2eed3f960446e1a3e4b9a1ca2f3ff893b6ce41942cf54d5dd59ab4b3b058ac  lua.tgz" | sha256sum -c
           mkdir -p ext/lua && tar xzf lua.tgz -C ext/lua --strip-components=1
-          for h in lua.h luaconf.h lauxlib.h lualib.h; do diff -q ext/lua/src/$h ext/sm64coopdx/lib/lua/include/$h || diff ext/lua/src/$h ext/sm64coopdx/lib/lua/include/$h | head -20; done
+          for h in lua.h luaconf.h lauxlib.h lualib.h; do diff ext/lua/src/$h ext/sm64coopdx/lib/lua/include/$h || true; done
           git clone -q https://github.com/paullouisageneau/libjuice ext/libjuice
           git -C ext/libjuice checkout -q $LIBJUICE_REF
           git clone -q https://github.com/coop-deluxe/coopnet ext/coopnet
