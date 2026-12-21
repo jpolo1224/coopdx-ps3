@@ -620,5 +620,36 @@ void ps3_notice(const char *message);
 static void ScanPackBins(struct PackData* aPack) {
 """))
 
+# A menu that reopens itself forgets which button was selected, and the hand stays where the old one was.
+# A mouse gets out of that, a controller cannot, so fall back to the menu's first button.
+edit("src/pc/djui/djui_panel.c",
+     ("        activeBase->y.value = 0;\n        djui_cursor_input_controlled_center(sPanelList->defaultElementBase);\n", """        activeBase->y.value = 0;
+        if (sPanelList->defaultElementBase == NULL) {
+            sPanelList->defaultElementBase = djui_panel_first_interactable();
+        }
+        djui_cursor_input_controlled_center(sPanelList->defaultElementBase);
+"""),
+     ("struct DjuiPanel* djui_panel_add(struct DjuiBase* caller,", """struct DjuiBase* djui_panel_first_interactable(void) {
+    return sPanelList ? djui_panel_find_first_interactable(sPanelList->base->child) : NULL;
+}
+
+struct DjuiPanel* djui_panel_add(struct DjuiBase* caller,"""))
+edit("src/pc/djui/djui_panel.h",
+     ("bool djui_panel_is_active(void);\n", "bool djui_panel_is_active(void);\nstruct DjuiBase* djui_panel_first_interactable(void);\n"))
+edit("src/pc/djui/djui_cursor.c",
+     ("    djui_cursor_move_check(xDir, yDir, &pick, &gDjuiRoot->base);\n", """    djui_cursor_move_check(xDir, yDir, &pick, &gDjuiRoot->base);
+    if (pick == NULL && sMouseCursor && !sMouseCursor->base.visible) { pick = djui_panel_first_interactable(); }
+"""),
+     ("static f32 djui_cursor_base_distance(", """// The button under the hand is going away
+void djui_cursor_forget(struct DjuiBase* base) {
+    if (sInputControlledBase == base) { sInputControlledBase = NULL; }
+}
+
+static f32 djui_cursor_base_distance("""))
+edit("src/pc/djui/djui_cursor.h",
+     ("void djui_cursor_set_visible(bool visible);\n", "void djui_cursor_set_visible(bool visible);\nvoid djui_cursor_forget(struct DjuiBase* base);\n"))
+edit("src/pc/djui/djui_base.c",
+     ("void djui_base_destroy(struct DjuiBase* base) {\n", "void djui_base_destroy(struct DjuiBase* base) {\n    djui_cursor_forget(base);\n"))
+
 done.touch()
 print("patch-game: ok")
