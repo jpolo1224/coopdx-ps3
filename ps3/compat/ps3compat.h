@@ -4,6 +4,11 @@
 #ifndef PS3COMPAT_H
 #define PS3COMPAT_H
 
+/* The system reads and writes a set of 1024 sockets: 32 words of 32 bits. The toolkit counts 64 to
+ * a word but stores 32, so asking it for 2048 gives a set of the right size. */
+#undef FD_SETSIZE
+#define FD_SETSIZE 2048
+
 #include <sys/types.h>
 #include <stdint.h>
 #include <errno.h>
@@ -58,9 +63,12 @@ struct sockaddr_storage {
 #undef FD_SET
 #undef FD_CLR
 #undef FD_ISSET
-#define FD_SET(n, p)   ((p)->fds_bits[PS3_FD(n) / NFDBITS] |= (1u << (PS3_FD(n) % NFDBITS)))
-#define FD_CLR(n, p)   ((p)->fds_bits[PS3_FD(n) / NFDBITS] &= ~(1u << (PS3_FD(n) % NFDBITS)))
-#define FD_ISSET(n, p) ((p)->fds_bits[PS3_FD(n) / NFDBITS] & (1u << (PS3_FD(n) % NFDBITS)))
+#undef FD_ZERO
+#define FD_SET(n, p)   ((p)->fds_bits[PS3_FD(n) >> 5] |= (1u << (PS3_FD(n) & 31)))
+#define FD_CLR(n, p)   ((p)->fds_bits[PS3_FD(n) >> 5] &= ~(1u << (PS3_FD(n) & 31)))
+#define FD_ISSET(n, p) ((p)->fds_bits[PS3_FD(n) >> 5] & (1u << (PS3_FD(n) & 31)))
+#define FD_ZERO(p)     __builtin_memset((p), 0, sizeof(*(p)))
+typedef char ps3_fd_set_is_128_bytes[sizeof(fd_set) == 128 ? 1 : -1];
 
 #ifndef EAI_FAIL
 #define EAI_AGAIN    -3
