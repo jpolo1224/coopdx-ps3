@@ -2,7 +2,7 @@ name: game
 # The whole game as a PKG. No ROM is used here and none is in the package: the player adds their own.
 on:
   push:
-    paths: ['ps3/**', 'game/**', 'tools/gen-game.sh', 'tools/build-game.sh', 'tools/patch-game.py', 'tools/prepare.py', '.github/workflows/game.yml']
+    paths: ['ps3/**', 'game/**', 'tools/gen-game.sh', 'tools/build-game.sh', 'tools/patch-game.py', 'tools/prepare.py', 'tools/sound-be.py', 'game.mk', '.github/workflows/game.yml']
   workflow_dispatch:
 concurrency:
   group: game
@@ -37,7 +37,7 @@ jobs:
           git -C ext/coopnet checkout -q $COOPNET_REF
           python3 tools/prepare.py
           bash tools/gen-game.sh ext/sm64coopdx
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: ccache
           key: ccache-${{ matrix.part }}-${{ github.run_id }}
@@ -50,6 +50,11 @@ jobs:
           ccache -s | head -8
           cd build-game && tar cf ../objs.tar $(ls | grep -E '\.(o|err)$')
           exit $rc
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: ccache
+          key: ccache-${{ matrix.part }}-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

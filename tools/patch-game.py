@@ -54,8 +54,8 @@ s = p.read_text()
 assert s.count("BSWAP") == 7
 p.write_text(s.replace("BSWAP", "BE_TO_HOST"))
 
-# Two display list buffers of 32 MB each (on a 32-bit machine) are a quarter of the console's
-# memory. 4 MB each is still eight times what the original game had.
+# Two display list buffers of 64 MB each (a command is 16 bytes here) are half the console's
+# memory. 8 MB each holds eight times the commands the original game had room for.
 edit("src/game/memory.h", ("#define GFX_POOL_SIZE      0x400000", "#ifdef TARGET_PS3\n#define GFX_POOL_SIZE      0x80000\n#else\n#define GFX_POOL_SIZE      0x400000"),
      ("#define DEFAULT_POOL_SIZE ", "#endif\n#define DEFAULT_POOL_SIZE "))
 

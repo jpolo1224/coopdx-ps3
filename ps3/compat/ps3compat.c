@@ -8,6 +8,7 @@
 #include <netinet/in.h>
 #include <sys/systime.h>
 #include <lv2/thread.h>
+#include <sys/cond.h>
 #include "pthread.h"
 #include "sys/ioctl.h"
 #include "ifaddrs.h"
@@ -317,3 +318,27 @@ void pthread_exit(void *ret) {
 }
 
 int pthread_cancel(pthread_t t) { (void)t; return ENOSYS; }
+
+int pthread_cond_init(pthread_cond_t *c, const pthread_condattr_t *a) { (void)a; c->id = 0; c->ready = 0; return 0; }
+int pthread_cond_destroy(pthread_cond_t *c) { if (c->ready) sysCondDestroy(c->id); c->ready = 0; return 0; }
+int pthread_cond_wait(pthread_cond_t *c, pthread_mutex_t *m) {
+	if (!c->ready) {
+		sys_cond_attr_t attr;
+		memset(&attr, 0, sizeof(attr));
+		sysCondAttrInitialize(attr);
+		if (sysCondCreate(&c->id, m->id, &attr) != 0) return EAGAIN;
+		c->ready = 1;
+	}
+	return sysCondWait(c->id, 0) ? EINVAL : 0;
+}
+/* Not ready means nobody has ever waited, so there is nobody to wake. */
+int pthread_cond_signal(pthread_cond_t *c) { return c->ready && sysCondSignal(c->id) ? EINVAL : 0; }
+int pthread_cond_broadcast(pthread_cond_t *c) { return c->ready && sysCondBroadcast(c->id) ? EINVAL : 0; }
+
+int pthread_attr_setschedpolicy(pthread_attr_t *a, int policy) { (void)a; (void)policy; return ENOTSUP; }
+int pthread_attr_getschedparam(const pthread_attr_t *a, struct sched_param *p) { (void)a; (void)p; return ENOTSUP; }
+int pthread_attr_setschedparam(pthread_attr_t *a, const struct sched_param *p) { (void)a; (void)p; return ENOTSUP; }
+int pthread_attr_setinheritsched(pthread_attr_t *a, int inherit) { (void)a; (void)inherit; return ENOTSUP; }
+int sched_getscheduler(pid_t pid) { (void)pid; return -1; }
+int sched_get_priority_min(int policy) { (void)policy; return -1; }
+int sched_get_priority_max(int policy) { (void)policy; return -1; }
