@@ -21,3 +21,4 @@ n=0; for t in $(cat $L/gen-targets); do [ -e "$t" ] || { echo "not generated: $t
 echo "generated $(wc -w < $L/gen-targets) targets, $n missing"
 [ $n = 0 ] || tail -15 $L/gen.log
 python3 "$T/sound-be.py" $B/sound
+python3 "$T/pack-pixels.py" $B/textures

@@ -56,7 +56,7 @@ p.write_text(s.replace("BSWAP", "BE_TO_HOST"))
 
 # Two display list buffers of 64 MB each (a command is 16 bytes here) are half the console's
 # memory. 8 MB each holds eight times the commands the original game had room for.
-edit("src/game/memory.h", ("#define GFX_POOL_SIZE      0x400000", "#ifdef TARGET_PS3\n#define GFX_POOL_SIZE      0x80000\n#else\n#define GFX_POOL_SIZE      0x400000"),
+edit("src/game/memory.h", ("#define GFX_POOL_SIZE      0x400000", "#ifdef TARGET_PS3\n#define GFX_POOL_SIZE      0x40000\n#else\n#define GFX_POOL_SIZE      0x400000"),
      ("#define DEFAULT_POOL_SIZE ", "#endif\n#define DEFAULT_POOL_SIZE "))
 
 # Folders and errors come from platform_ps3.c.
@@ -267,6 +267,34 @@ p.write_text(s)
 edit("include/object_fields.h",
      ("rawData.asU16[index][subIndex]", "rawData.asU16[index][(subIndex) ^ IS_BIG_ENDIAN]"),
      ("rawData.asS16[index][subIndex]", "rawData.asS16[index][(subIndex) ^ IS_BIG_ENDIAN]"))
+
+# The one other reader of those pictures (mods copying a texture), and a note of how full the draw
+# buffer gets, since its size here is a guess to be checked.
+edit("data/dynos_mgr_tex.cpp",
+     ("u8 *DynOS_Tex_ConvertToRGBA32(const u8 *aData, u64 aLength, s32 aFormat, s32 aSize, const u8 *aPalette) {\n", """#ifdef TARGET_PS3
+#include "packed_pixels.h"
+#endif
+
+u8 *DynOS_Tex_ConvertToRGBA32(const u8 *aData, u64 aLength, s32 aFormat, s32 aSize, const u8 *aPalette) {
+#ifdef TARGET_PS3
+    if (aData && aFormat == G_IM_FMT_RGBA && aSize == G_IM_SIZ_32b && aLength >= 131072) {
+        u8 *_Buffer = New<u8>(aLength);
+        if (unpack_pixels(_Buffer, aData, aLength)) { return _Buffer; }
+        Delete(_Buffer);
+    }
+#endif
+"""))
+edit("src/game/game_init.c",
+     ("void config_gfx_pool(void) {\n", """void config_gfx_pool(void) {
+#ifdef TARGET_PS3
+    if (gGfxPool && gDisplayListHead) {
+        extern int printf(const char *, ...);
+        static s32 sPeak = 0;
+        s32 used = gDisplayListHead - gGfxPool->buffer;
+        if (used > sPeak + sPeak / 4) { sPeak = used; printf("draw buffer: %d of %d\\n", used, GFX_POOL_SIZE); }
+    }
+#endif
+"""))
 
 done.touch()
 print("patch-game: ok")

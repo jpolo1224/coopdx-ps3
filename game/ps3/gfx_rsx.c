@@ -6,6 +6,7 @@
 #include <rsx/nv40.h>
 #include "rsx_video.h"
 #include "rsx_fp.h"
+#include "packed_pixels.h"
 #ifndef _LANGUAGE_C
 #define _LANGUAGE_C
 #endif
@@ -283,7 +284,7 @@ static void gfx_rsx_upload_texture(const uint8_t *rgba, int width, int height) {
     t->data = rsxMemalign(128, bytes);
     if (!t->data) { rsx_video_finish(); free_old_textures(true); t->data = rsxMemalign(128, bytes); }
     if (!t->data) { printf("rsx: no room for a %dx%d texture\n", width, height); return; }
-    memcpy(t->data, rgba, bytes);
+    if (!unpack_pixels(t->data, rgba, bytes)) memcpy(t->data, rgba, bytes);
     __asm__ volatile("sync");
 
     memset(&t->tex, 0, sizeof(t->tex));

@@ -16,14 +16,14 @@ APPID		:=	CGFX00001
 CONTENTID	:=	UP0001-$(APPID)_00-0000000000000000
 
 G		:=	$(ROOT)/ext/sm64coopdx
-DEFINES		:=	-w -fno-strict-aliasing -fwrapv -fsigned-char -DVERSION_US=1 -DF3DEX_GBI_2E=1 -DF3DEX_GBI_SHARED=1 -DNON_MATCHING=1 -DAVOID_UB=1 -DTARGET_PS3=1 -D_LANGUAGE_C -I$(G)/include -I$(G)/src -I$(G) -I$(G)/build/us_pc -I$(G)/build/us_pc/include -I$(G)/lib/lua/include
+DEFINES		:=	-w -fno-strict-aliasing -fwrapv -fsigned-char -DVERSION_US=1 -DF3DEX_GBI_2E=1 -DF3DEX_GBI_SHARED=1 -DNON_MATCHING=1 -DAVOID_UB=1 -DTARGET_PS3=1 -DRSX_READBACK -D_LANGUAGE_C -I$(G)/include -I$(G)/src -I$(G) -I$(G)/build/us_pc -I$(G)/build/us_pc/include -I$(G)/lib/lua/include
 CFLAGS		=	-O2 -g -Wall -Wno-unused-function -mcpu=cell $(MACHDEP) $(INCLUDE) $(DEFINES) \
 			-include $(CURDIR)/../ps3/compat/ps3compat.h
 CXXFLAGS	=	$(CFLAGS) -std=gnu++17 -include $(CURDIR)/../ps3/compat/ps3_mutex.hpp
 
 LDFLAGS		=	$(MACHDEP) -Wl,-Map,$(notdir $@).map
 
-LIBS		:=	-lrsx -lgcm_sys -lsysutil -lrt -llv2 -lm
+LIBS		:=	-lrsx -lgcm_sys -lsysutil -lz -lrt -llv2 -lm
 
 LIBDIRS		:=	$(PORTLIBS)
 

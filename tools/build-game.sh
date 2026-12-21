@@ -17,7 +17,7 @@ export FLAGS="-O2 -g1 -w -mcpu=cell -mminimal-toc -fno-strict-aliasing -fwrapv -
 export NET="-O2 -g1 -w -mcpu=cell -mminimal-toc -include $R/ps3/compat/ps3compat.h -I$R/ps3/compat -I$R/ps3 -I$R/gen/include -I$R/gen/include/juice -I$PSL1GHT/ppu/include -I$PS3DEV/portlibs/ppu/include -DJUICE_STATIC -DNO_SERVER -DSHA_BIG_ENDIAN=1 -DLOGGING=1 -DPS3_THREAD_STACK=1048576"
 one() { f=$1; n=${f#$R/}; n=${n//\//_}
   case $f in "$R"/gen/*|"$R"/ps3/*) F=($NET '-DPS3_EXECUTABLE="/dev_hdd0/game/COOPDX001/USRDIR/EBOOT.BIN"');; *) F=($FLAGS);; esac
-  case $f in *.cpp) c="$CCACHE $PS3DEV/ppu/bin/ppu-g++ -std=gnu++17 -include $R/ps3/compat/ps3_mutex.hpp";; *) c="$CCACHE $PS3DEV/ppu/bin/ppu-gcc -std=gnu17";; esac
+  case $f in *.cpp) c="$CCACHE $PS3DEV/ppu/bin/ppu-g++ -std=gnu++17 -include $R/ps3/compat/ps3_mutex.hpp";; *) c="$CCACHE $PS3DEV/ppu/bin/ppu-gcc -std=gnu17 -fno-asynchronous-unwind-tables -fno-unwind-tables";; esac
   if $c "${F[@]}" -c "$f" -o "$O/$n.o" 2> "$O/$n.err"; then echo "OK $f"; else echo "FAIL $f"; grep -m4 -E "error|Error" "$O/$n.err"; fi; }
 export -f one
 xargs -P "$(nproc)" -I{} bash -c 'one {}' < "$O/part" > "$O/result"

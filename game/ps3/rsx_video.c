@@ -8,7 +8,11 @@
 #include "rsx_video.h"
 
 // Main memory the GPU can see: the library's small command buffer, ours, then the read-back copy.
+#ifdef RSX_READBACK
 #define HOST_BYTES     (8 * 1024 * 1024)
+#else
+#define HOST_BYTES     (3 * 1024 * 1024) // the game itself never reads the picture back
+#endif
 #define LIBRARY_BYTES  (64 * 1024)
 #define SEGMENTS       4
 #define SEGMENT_BYTES  (512 * 1024)
@@ -132,11 +136,13 @@ bool rsx_video_init(void) {
     if (!depth) return false;
     rsxAddressToOffset(depth, &sDepthOffset);
 
+#ifdef RSX_READBACK
     // only fits for the resolutions up to 720p; larger ones simply have no read-back
     if (pitch * gRsxHeight <= HOST_BYTES - READBACK_START) {
         sReadBack = (uint32_t *) ((uint8_t *) host + READBACK_START);
         rsxAddressToOffset(sReadBack, &sReadBackOffset);
     }
+#endif
     sysUtilRegisterCallback(0, on_system_event, NULL);
     gcmResetFlipStatus();
     set_target(sBack);
