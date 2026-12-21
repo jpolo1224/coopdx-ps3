@@ -38,11 +38,17 @@ static struct {
     uint16_t index[GPU_INDICES];
     bool dirty, eligible, draw_ok, next_ok, setup_only, setup_used;
     int cull;
+    // Each point's number in the current draw, or NO_LINK if gfx_gpu_add has to look at it first.
+    // While sGpuFast is set, triangles made of linked points need no other checks.
+    uint16_t link[128];
+    bool linked;
 } sGpu;
+#define NO_LINK 0xFFFF
 
 static inline bool gfx_gpu_pending(void) { return sGpu.count != 0; }
 
 static void gfx_gpu_flush(void) {
+    sGpuFast = false;
     if (sGpu.count == 0) { return; }
     uint32_t count = sGpu.count;
     sGpu.count = 0;
@@ -52,6 +58,7 @@ static void gfx_gpu_flush(void) {
 static void gfx_gpu_new_block(const float block[VP_BLOCK_VECTORS][4]) {
     if (sGpu.count && sGpu.epoch + 1 - sGpu.batch_epoch >= GPU_BATCH) { gfx_flush(); }
     sGpu.epoch++;
+    sGpu.linked = sGpuFast = false;
     float (*to)[4] = sGpu.block[sGpu.epoch % GPU_ARCHIVE];
     if (to != block) { memcpy(to, block, sizeof(sGpu.block[0])); }
     rsx_points_block(sGpu.epoch % VP_BLOCKS, to);
@@ -119,7 +126,9 @@ static void OPTIMIZE_O3 gfx_gpu_write(const Vtx *vertices, size_t count, struct 
     if (!rsx_points_fit(count)) {
         gfx_flush();
         rsx_points_restart();
+        sGpu.linked = false;
     }
+    uint16_t *link = sGpu.linked ? &sGpu.link[slot - sGpu.slot] : NULL;
     const uint32_t generation = rsx_points_generation(), epoch = slot->epoch;
     const uint32_t number = epoch % VP_BLOCKS * VP_BLOCK_VECTORS;
     uint32_t at = rsx_points_used();
@@ -132,6 +141,7 @@ static void OPTIMIZE_O3 gfx_gpu_write(const Vtx *vertices, size_t count, struct 
         to[3] = POINT_SHORTS(number, (uint16_t) v->tc[0]);
         to[4] = POINT_SHORTS((uint16_t) v->tc[1], 0);
         to[5] = color;
+        if (link) { *link++ = at - sGpu.base < NO_LINK ? at - sGpu.base : NO_LINK; }
         slot->at = at++;
         slot->generation = generation;
         slot->epoch = epoch;
@@ -149,7 +159,7 @@ static bool OPTIMIZE_O3 gfx_gpu_vertex(size_t count, size_t dest, const Vtx *ver
     if (luaVertexColor && sGpu.dirty) { gfx_gpu_refresh(); }
     struct GpuSlot *slot = &sGpu.slot[dest];
     if (!luaVertexColor || !sGpu.eligible) {
-        for (size_t i = 0; i < count; i++) { slot[i].gpu = false; }
+        for (size_t i = 0; i < count; i++) { slot[i].gpu = false; sGpu.link[dest + i] = NO_LINK; }
         return false;
     }
     for (size_t i = 0; i < count; i++) {
@@ -281,6 +291,7 @@ static void OPTIMIZE_O3 gfx_gpu_add(uint8_t i1, uint8_t i2, uint8_t i3) {
             uint32_t used = rsx_points_used();
             sGpu.base = used > 4096 ? used - 4096 : 0;
             sGpu.batch_epoch = sGpu.epoch;
+            sGpu.linked = false;
         }
         bool good = true;
         for (int k = 0; k < 3; k++) {
@@ -308,7 +319,41 @@ static void OPTIMIZE_O3 gfx_gpu_add(uint8_t i1, uint8_t i2, uint8_t i3) {
     to[1] = s[1]->at - sGpu.base;
     to[2] = s[2]->at - sGpu.base;
     sGpu.count += 3;
-    if (sGpu.count == GPU_INDICES) { gfx_flush(); }
+    if (sGpu.count == GPU_INDICES) { gfx_flush(); return; }
+    if (!sGpu.linked) {
+        for (int i = 0; i < 128; i++) {
+            const struct GpuSlot *p = &sGpu.slot[i];
+            sGpu.link[i] = i < MAX_VERTICES + 4 && p->gpu && gfx_gpu_usable(p) && p->at - sGpu.base < NO_LINK ? p->at - sGpu.base : NO_LINK;
+        }
+        sGpu.linked = true;
+    }
+    sGpuFast = true;
+}
+
+// Takes the triangle commands from here on, as long as they are easy. Returns the first one it left.
+static Gfx *OPTIMIZE_O3 gfx_gpu_triangles(Gfx *cmd) {
+    const uint16_t *link = sGpu.link;
+    uint16_t *to = &sGpu.index[sGpu.count], *end = &sGpu.index[GPU_INDICES - 6];
+    for (; to < end; cmd++) {
+        const uint32_t w0 = cmd->words.w0, opcode = w0 >> 24;
+        if (opcode != (uint8_t) G_TRI2 && opcode != (uint8_t) G_TRI1) { break; }
+        const uint32_t a = link[w0 >> 17 & 127], b = link[w0 >> 9 & 127], c = link[w0 >> 1 & 127];
+        if (a == NO_LINK || b == NO_LINK || c == NO_LINK) { break; }
+        if (opcode == (uint8_t) G_TRI2) {
+            const uint32_t w1 = cmd->words.w1;
+            const uint32_t d = link[w1 >> 17 & 127], e = link[w1 >> 9 & 127], f = link[w1 >> 1 & 127];
+            if (d == NO_LINK || e == NO_LINK || f == NO_LINK) { break; }
+            to[3] = d;
+            to[4] = e;
+            to[5] = f;
+        }
+        to[0] = a;
+        to[1] = b;
+        to[2] = c;
+        to += opcode == (uint8_t) G_TRI2 ? 6 : 3;
+    }
+    sGpu.count = to - sGpu.index;
+    return cmd;
 }
 
 static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx);

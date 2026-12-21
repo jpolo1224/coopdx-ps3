@@ -48,10 +48,10 @@ static void put(const float *tri, uint32_t n) {
 static void r_draw(float *b, size_t n, size_t t) { if (sTiming || !t) return; for (size_t i = 0; i < t; i++) put(b + i * (n / t), n / t); }
 
 // ------------------------------------------------ the graphics chip's side of gfx_gpu.h
-static uint32_t sPoints[1 << 16][6], sUsed, sGen = 1, sCode[512][4]; static int sCodeLen; static float sConst[512][4];
+static uint32_t sPoints[90000][6], sUsed, sGen = 1, sCode[512][4]; static int sCodeLen; static float sConst[512][4];
 uint32_t rsx_points_generation(void) { return sGen; }
 uint32_t rsx_points_used(void) { return sUsed; }
-bool rsx_points_fit(uint32_t n) { return sUsed + n <= (sTiming ? 1 << 16 : 9000); } // small, so running out is tested too
+bool rsx_points_fit(uint32_t n) { return sUsed + n <= (sTiming ? 90000 : 9000); } // small, so running out is tested too
 void rsx_points_restart(void) { sUsed = 0; sGen++; if (!sTiming) memset(sPoints, 0x7F, sizeof(sPoints)); }
 uint32_t *rsx_points_alloc(uint32_t n) { uint32_t *p = sPoints[sUsed]; sUsed += n; return p; }
 void rsx_points_block(uint32_t n, const float b[VP_BLOCK_VECTORS][4]) { memcpy(sConst[VP_CONST_BLOCKS + n * VP_BLOCK_VECTORS], b, VP_BLOCK_VECTORS * 16); }
@@ -189,5 +189,16 @@ int main(int argc, char **argv) {
     }
     fclose(sOut); size_t compared = sTris;
     sTiming = true; seed = 7; scene(700, 40); clock_t a = clock(); for (int i = 0; i < 200; i++) { gfx_gpu_begin(); rsx_points_restart(); gfx_run_dl(dl); gfx_flush(); }
-    printf("%zu triangles recorded, %zu from the graphics chip; speed test %.2f ms a frame\n", compared, sByGpu, (clock() - a) * 1000.0 / CLOCKS_PER_SEC / 200);
+    double messy = (clock() - a) * 1000.0 / CLOCKS_PER_SEC / 200;
+    // like a detailed level: a few materials and matrices, many triangles
+    g = dl; gSPClearGeometryMode(g++, 0xFFFFFF); gSPSetGeometryMode(g++, G_LIGHTING | G_CULL_BACK | G_ZBUFFER); gSPSetLights1(g++, lig[0]);
+    for (int b = 0; b < 2500; b++) {
+        if (b % 40 == 0) gSPMatrix(g++, &mtx[rnd(64)], G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
+        if (b % 16 == 0) gDPSetPrimColor(g++, 0, 0, rnd(256), rnd(256), rnd(256), 255);
+        gSPVertex(g++, &vtx[rnd(4000)], 32, 0);
+        for (int t = 0; t < 17; t++) gSP2Triangles(g++, rnd(32), rnd(32), rnd(32), 0, rnd(32), rnd(32), rnd(32), 0);
+    }
+    gSPEndDisplayList(g++);
+    a = clock(); for (int i = 0; i < 100; i++) { gfx_gpu_begin(); rsx_points_restart(); gfx_run_dl(dl); gfx_flush(); }
+    printf("%zu triangles recorded, %zu from the graphics chip; speed: %.2f ms a messy frame, %.2f ms a detailed level\n", compared, sByGpu, messy, (clock() - a) * 1000.0 / CLOCKS_PER_SEC / 100);
 }
