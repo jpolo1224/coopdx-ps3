@@ -368,5 +368,36 @@ edit("src/pc/djui/djui_panel_display.c",
      ("        djui_checkbox_create(body, DLANG(DISPLAY, FORCE_4BY3),", "#endif\n        djui_checkbox_create(body, DLANG(DISPLAY, FORCE_4BY3),"),
      ("        djui_checkbox_create(body, DLANG(DISPLAY, VSYNC), &configWindow.vsync, djui_panel_display_apply);\n", "#ifndef TARGET_PS3\n        djui_checkbox_create(body, DLANG(DISPLAY, VSYNC), &configWindow.vsync, djui_panel_display_apply);\n#endif\n"))
 
+# Frame rate: 30 or 60, picked with the pad. The PC's modes and its typed limit reach no further here.
+edit("src/pc/djui/djui_panel_display.c",
+     ("void djui_panel_display_create(struct DjuiBase* caller) {\n", """#ifdef TARGET_PS3
+static u32 sFrameRateChoice = 1;
+
+static void djui_panel_display_frame_rate_change(UNUSED struct DjuiBase* caller) {
+    configFramerateMode = RRM_MANUAL;
+    configFrameLimit = sFrameRateChoice ? 60 : 30;
+    djui_base_set_enabled(&sInterpolationSelectionBox->base, configFrameLimit > 30);
+}
+#endif
+
+void djui_panel_display_create(struct DjuiBase* caller) {
+"""),
+     ("        char* framerateModeChoices[3] = {", """#ifdef TARGET_PS3
+        sFrameRateChoice = !(configFramerateMode == RRM_MANUAL && configFrameLimit < 60);
+        char* frameRateChoices[2] = { "30", "60" };
+        djui_selectionbox_create(body, DLANG(DISPLAY, FRAME_LIMIT), frameRateChoices, 2, &sFrameRateChoice, djui_panel_display_frame_rate_change);
+#else
+        char* framerateModeChoices[3] = {"""),
+     ("            sFrameLimitInput = inputbox1;\n        }\n", "            sFrameLimitInput = inputbox1;\n        }\n#endif\n"))
+# The display is always waited for, whatever an old settings file says.
+edit("src/pc/pc_main.c",
+     ("if (configWindow.vsync && displayRefreshRate <= refreshRate) {", """
+#ifdef TARGET_PS3
+        displayRefreshRate <= refreshRate
+#else
+        configWindow.vsync && displayRefreshRate <= refreshRate
+#endif
+    ) {""".replace("\n#ifdef", "if (\n#ifdef", 1)))
+
 done.touch()
 print("patch-game: ok")
