@@ -2,6 +2,8 @@
 // tools/patch-game.py makes the game use the structs below in place of its SDL ones.
 #include <stdio.h>
 #include <stdlib.h>
+#include <malloc.h>
+#include <ppu-lv2.h>
 #include <string.h>
 #include <math.h>
 #include <unistd.h>
@@ -184,7 +186,28 @@ static void window_init(const char *title) {
 }
 static void window_callbacks(kb_callback_t a, kb_callback_t b, void (*c)(void), void (*d)(char *), void (*e)(char *, int)) { (void) a; (void) b; (void) c; (void) d; (void) e; }
 static void window_scroll(void (*cb)(float, float)) { (void) cb; }
-static void window_main_loop(void (*frame)(void)) { kb_update(); frame(); if (rsx_video_quit_requested()) game_exit(); }
+// Main memory still to be had, in bytes: what the system has left plus what malloc holds unused
+u32 ps3_free_memory(void) {
+    volatile struct { u32 total, available; } info = { 0, 0 };
+    lv2syscall1(352, (u64) &info);
+    return info.available + (u32) mallinfo().fordblks;
+}
+
+// Two lines for the player, shown once the menus are up
+static const char *sNotice;
+void ps3_notice(const char *message) { sNotice = message; }
+
+// Logs memory when it has dropped by 4 MB or more since the last line
+static void log_memory(void) {
+    static u32 frame, lowest = 0xffffffff;
+    if (frame++ % 60) return;
+    u32 now = ps3_free_memory();
+    if (now + 4 * 1024 * 1024 > lowest) return;
+    lowest = now;
+    printf("memory: %u MB free\n", now >> 20);
+}
+
+static void window_main_loop(void (*frame)(void)) { kb_update(); frame(); log_memory(); if (sNotice && gDjuiRoot) { djui_popup_create(sNotice, 2); sNotice = NULL; } if (rsx_video_quit_requested()) game_exit(); }
 static void window_dimensions(uint32_t *w, uint32_t *h) { *w = gRsxWidth; *h = gRsxHeight; }
 static void window_events(void) {}
 static bool window_start_frame(void) { return true; }

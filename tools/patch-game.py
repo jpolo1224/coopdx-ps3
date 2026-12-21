@@ -492,5 +492,133 @@ void smlua_audio_custom_mix(float *out, u32 frames) {
 # A thread waiting on a spin lock has to let the other one run.
 edit("src/pc/utils/miniaudio.c", ("static MA_INLINE void ma_yield(void)\n{\n", "static MA_INLINE void ma_yield(void)\n{\n    usleep(20);\n"))
 
+# Pictures in packs: a PC unpacks them all when the pack is turned on, which can take more memory than a
+# PS3 has. Here they stay in the file and are unpacked when first drawn.
+edit("data/dynos.cpp.h",
+     ("    bool mUploaded = false;\n};", """    bool mUploaded = false;
+    const char *mFile = NULL; // where the picture is, when it was left in its file
+    s32 mFileOffset = 0;
+    s32 mFileSize = 0;
+    bool Packed() const { return mRawData.Empty() && (mFile || !mPngData.Empty()); }
+};"""))
+edit("data/dynos_bin_tex.cpp",
+     ("DataNode<TexData>* DynOS_Tex_Load(BinFile *aFile, GfxData *aGfxData) {\n", """// Notes where a pack's picture is and how big it is, without reading it
+static bool DynOS_Tex_LeaveInFile(BinFile *aFile, GfxData *aGfxData, TexData *aData) {
+    if (aGfxData->mModIndex != PACK_MOD_INDEX || !aFile->GetFilename()) { return false; }
+    s32 _Start = aFile->Offset();
+    s32 _Size = aFile->Read<s32>();
+    s32 _Offset = aFile->Offset();
+    u8 _Head[24] = { 0 };
+    if (_Size < 32 || _Offset + _Size > aFile->Size()) { aFile->SetOffset(_Start); return false; }
+    aFile->Read<u8>(_Head, sizeof(_Head));
+    if (memcmp(_Head, "\\x89PNG\\r\\n\\x1a\\n", 8)) { aFile->SetOffset(_Start); return false; }
+    static std::set<std::string> sFiles;
+    aData->mFile = sFiles.insert(aFile->GetFilename()).first->c_str();
+    aData->mFileOffset = _Offset;
+    aData->mFileSize = _Size;
+    aData->mRawWidth  = _Head[16] << 24 | _Head[17] << 16 | _Head[18] << 8 | _Head[19];
+    aData->mRawHeight = _Head[20] << 24 | _Head[21] << 16 | _Head[22] << 8 | _Head[23];
+    aFile->SetOffset(_Offset + _Size);
+    return true;
+}
+
+DataNode<TexData>* DynOS_Tex_Load(BinFile *aFile, GfxData *aGfxData) {
+"""),
+     ("            _Node->mData->mRawData   = _LoadedNode->mData->mRawData;\n", """            _Node->mData->mRawData   = _LoadedNode->mData->mRawData;
+            _Node->mData->mFile       = _LoadedNode->mData->mFile;
+            _Node->mData->mFileOffset = _LoadedNode->mData->mFileOffset;
+            _Node->mData->mFileSize   = _LoadedNode->mData->mFileSize;
+"""),
+     ("""        _Node->mData->mPngData.Read(aFile);
+        if (!_Node->mData->mPngData.Empty()) {
+            u8 *_RawData = stbi_load_from_memory(_Node->mData->mPngData.begin(), _Node->mData->mPngData.Count(), &_Node->mData->mRawWidth, &_Node->mData->mRawHeight, NULL, 4);
+            _Node->mData->mRawFormat = G_IM_FMT_RGBA;
+            _Node->mData->mRawSize   = G_IM_SIZ_32b;
+            _Node->mData->mRawData   = Array<u8>(_RawData, _RawData + (_Node->mData->mRawWidth * _Node->mData->mRawHeight * 4));
+            free(_RawData);
+""", """        bool _InFile = DynOS_Tex_LeaveInFile(aFile, aGfxData, _Node->mData);
+        if (!_InFile) { _Node->mData->mPngData.Read(aFile); }
+        if (_InFile || !_Node->mData->mPngData.Empty()) {
+            _Node->mData->mRawFormat = G_IM_FMT_RGBA;
+            _Node->mData->mRawSize   = G_IM_SIZ_32b;
+            if (!_InFile) { stbi_info_from_memory(_Node->mData->mPngData.begin(), _Node->mData->mPngData.Count(), &_Node->mData->mRawWidth, &_Node->mData->mRawHeight, NULL); }
+"""),
+     ('#include "dynos.cpp.h"\n', '#include "dynos.cpp.h"\n#include <set>\n#include <string>\n'))
+edit("data/dynos_mgr_tex.cpp",
+     ("typedef struct GfxRenderingAPI GRAPI;\n", """// The pixels of a picture that is still packed; free() them after use
+static u8 *DynOS_Tex_Unpack(TexData *aData, s32 *aWidth, s32 *aHeight) {
+    const u8 *_Png = aData->mPngData.begin();
+    s32 _Size = aData->mPngData.Count();
+    u8 *_Read = NULL;
+    if (aData->mFile) {
+        FILE *_File = f_open_r(aData->mFile);
+        _Size = aData->mFileSize;
+        _Read = _File ? (u8 *) malloc(_Size) : NULL;
+        bool _Ok = _Read && f_seek(_File, aData->mFileOffset, SEEK_SET) == 0 && f_read(_Read, 1, _Size, _File) == (size_t) _Size;
+        if (_File) { f_close(_File); }
+        if (!_Ok) { free(_Read); return NULL; }
+        _Png = _Read;
+    }
+    u8 *_Pixels = stbi_load_from_memory(_Png, _Size, aWidth, aHeight, NULL, 4);
+    free(_Read);
+    return _Pixels;
+}
+
+// For callers that need the pixels themselves
+static void DynOS_Tex_KeepPixels(TexData *aData) {
+    if (!aData->Packed()) { return; }
+    s32 _Width = 0, _Height = 0;
+    u8 *_Pixels = DynOS_Tex_Unpack(aData, &_Width, &_Height);
+    if (!_Pixels) { return; }
+    aData->mRawWidth  = _Width;
+    aData->mRawHeight = _Height;
+    aData->mRawFormat = G_IM_FMT_RGBA;
+    aData->mRawSize   = G_IM_SIZ_32b;
+    aData->mRawData   = Array<u8>(_Pixels, _Pixels + (_Width * _Height * 4));
+    free(_Pixels);
+}
+
+typedef struct GfxRenderingAPI GRAPI;
+"""),
+     ("    aGfxRApi->upload_texture(aNode->mData->mRawData.begin(), aNode->mData->mRawWidth, aNode->mData->mRawHeight);\n", """    if (aNode->mData->Packed()) {
+        s32 _Width = 0, _Height = 0;
+        u8 *_Pixels = DynOS_Tex_Unpack(aNode->mData, &_Width, &_Height);
+        if (_Pixels) {
+            while (_Width > 1024 || _Height > 1024) { halve_pixels(_Pixels, &_Width, &_Height); }
+            aGfxRApi->upload_texture(_Pixels, _Width, _Height);
+            free(_Pixels);
+        } else {
+            PrintError("Could not unpack texture %s", aNode->mName.begin());
+        }
+        aNode->mData->mUploaded = true;
+        return;
+    }
+    aGfxRApi->upload_texture(aNode->mData->mRawData.begin(), aNode->mData->mRawWidth, aNode->mData->mRawHeight);
+"""),
+     ("                auto& _Data = _Node->mData;\n                CONVERT_TEXINFO(aTexName);\n                return true;\n            }\n        }\n        return false;\n",
+      "                auto& _Data = _Node->mData;\n                DynOS_Tex_KeepPixels(_Data);\n                CONVERT_TEXINFO(aTexName);\n                return true;\n            }\n        }\n        return false;\n"),
+     ("        auto& _Data = node->mData;\n", "        auto& _Data = node->mData;\n        DynOS_Tex_KeepPixels(_Data);\n"))
+
+# A pack that does not fit loads as far as it can, and says so.
+edit("data/dynos_mgr_pack.cpp",
+     ("        s32 length = strlen(_PackEnt->d_name);\n", """        s32 length = strlen(_PackEnt->d_name);
+
+        struct stat _Stat;
+        u32 _FileSize = stat(_FileName.c_str(), &_Stat) == 0 ? (u32) _Stat.st_size : 0;
+        if (ps3_free_memory() < 24 * 1024 * 1024 + _FileSize * 2) {
+            printf("pack: stopped at %s, %u MB free\\n", _PackEnt->d_name, ps3_free_memory() >> 20);
+            ps3_notice("This pack is too big for the PS3's memory.\\nPart of it was left out.");
+            break;
+        }
+"""),
+     ("static void ScanPackBins(struct PackData* aPack) {\n", """#include <sys/stat.h>
+extern "C" {
+u32 ps3_free_memory(void);
+void ps3_notice(const char *message);
+}
+
+static void ScanPackBins(struct PackData* aPack) {
+"""))
+
 done.touch()
 print("patch-game: ok")
