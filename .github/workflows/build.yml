@@ -5,7 +5,7 @@ on:
 jobs:
   ps3:
     runs-on: ubuntu-latest
-    container: zeldin/ps3dev-docker:latest
+    container: hldtux/ps3dev:latest
     env:
       LIBJUICE_REF: 1e9b6038b721667523a0efd9fae35ac47a0d02ff   # v1.6.2
       COOPNET_REF: 9d9b3dd4e87dba2fa3ca542ae32b73f43df32b0e
