@@ -1,0 +1,151 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <malloc.h>
+#include <unistd.h>
+#include <sysutil/video.h>
+#include <sysutil/sysutil.h>
+#include "rsx_video.h"
+
+#define COMMAND_BYTES (1024 * 1024)
+#define HOST_BYTES    (8 * 1024 * 1024) // commands, then the read-back copy
+#define BUFFERS 2
+#define LABEL 255
+
+gcmContextData *gRsx;
+uint32_t gRsxWidth, gRsxHeight;
+
+static uint32_t *sColor[BUFFERS], *sReadBack;
+static uint32_t sColorOffset[BUFFERS], sDepthOffset, sReadBackOffset;
+static uint8_t *sVertex[BUFFERS];
+static uint32_t sVertexOffset[BUFFERS], sVertexUsed;
+static uint32_t sBack, sLabel = 1, sFrameLabel[BUFFERS];
+static bool sFlipPending, sQuit;
+
+static void on_system_event(u64 status, u64 param, void *user) {
+    (void) param; (void) user;
+    if (status == SYSUTIL_EXIT_GAME) sQuit = true;
+}
+
+static uint32_t put_label(void) {
+    rsxSetWriteBackendLabel(gRsx, LABEL, ++sLabel);
+    rsxFlushBuffer(gRsx);
+    return sLabel;
+}
+
+static void wait_label(uint32_t value) {
+    volatile uint32_t *label = (volatile uint32_t *) gcmGetLabelAddress(LABEL);
+    while ((int32_t) (*label - value) < 0) usleep(50);
+}
+
+void rsx_video_finish(void) { wait_label(put_label()); }
+
+static bool set_mode(void) {
+    static const u32 modes[] = { VIDEO_RESOLUTION_720, VIDEO_RESOLUTION_1080, VIDEO_RESOLUTION_480, VIDEO_RESOLUTION_576 };
+    for (unsigned i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+        videoResolution res;
+        if (videoGetResolutionAvailability(VIDEO_PRIMARY, modes[i], VIDEO_ASPECT_AUTO, 0) != 1) continue;
+        if (videoGetResolution(modes[i], &res)) continue;
+        videoConfiguration config;
+        memset(&config, 0, sizeof(config));
+        config.resolution = modes[i];
+        config.format = VIDEO_BUFFER_FORMAT_XRGB;
+        config.aspect = VIDEO_ASPECT_AUTO;
+        config.pitch = res.width * 4;
+        if (videoConfigure(VIDEO_PRIMARY, &config, NULL, 0)) continue;
+        gRsxWidth = res.width;
+        gRsxHeight = res.height;
+        return true;
+    }
+    return false;
+}
+
+static void set_target(uint32_t i) {
+    gcmSurface s;
+    memset(&s, 0, sizeof(s));
+    s.colorFormat = GCM_SURFACE_X8R8G8B8;
+    s.colorTarget = GCM_SURFACE_TARGET_0;
+    for (int c = 0; c < 4; c++) { s.colorLocation[c] = GCM_LOCATION_RSX; s.colorPitch[c] = 64; }
+    s.colorOffset[0] = sColorOffset[i];
+    s.colorPitch[0] = gRsxWidth * 4;
+    s.depthFormat = GCM_SURFACE_ZETA_Z24S8;
+    s.depthLocation = GCM_LOCATION_RSX;
+    s.depthOffset = sDepthOffset;
+    s.depthPitch = gRsxWidth * 4;
+    s.type = GCM_SURFACE_TYPE_LINEAR;
+    s.antiAlias = GCM_SURFACE_CENTER_1;
+    s.width = gRsxWidth;
+    s.height = gRsxHeight;
+    rsxSetSurface(gRsx, &s);
+}
+
+bool rsx_video_init(void) {
+    void *host = memalign(1024 * 1024, HOST_BYTES);
+    if (!host) return false;
+    rsxInit(&gRsx, COMMAND_BYTES, HOST_BYTES, host);
+    if (!gRsx || !set_mode()) return false;
+    gcmSetFlipMode(GCM_FLIP_VSYNC);
+
+    uint32_t pitch = gRsxWidth * 4, bytes = pitch * ((gRsxHeight + 63) & ~63);
+    for (int i = 0; i < BUFFERS; i++) {
+        sColor[i] = rsxMemalign(64, bytes);
+        sVertex[i] = rsxMemalign(128, RSX_VERTEX_BYTES);
+        if (!sColor[i] || !sVertex[i]) return false;
+        rsxAddressToOffset(sColor[i], &sColorOffset[i]);
+        rsxAddressToOffset(sVertex[i], &sVertexOffset[i]);
+        gcmSetDisplayBuffer(i, sColorOffset[i], pitch, gRsxWidth, gRsxHeight);
+    }
+    void *depth = rsxMemalign(64, bytes);
+    if (!depth) return false;
+    rsxAddressToOffset(depth, &sDepthOffset);
+
+    // only fits for the resolutions up to 720p; larger ones simply have no read-back
+    if (pitch * gRsxHeight <= HOST_BYTES - 2 * COMMAND_BYTES) {
+        sReadBack = (uint32_t *) ((uint8_t *) host + 2 * COMMAND_BYTES);
+        rsxAddressToOffset(sReadBack, &sReadBackOffset);
+    }
+    sysUtilRegisterCallback(0, on_system_event, NULL);
+    gcmResetFlipStatus();
+    set_target(sBack);
+    printf("rsx: %ux%u\n", gRsxWidth, gRsxHeight);
+    return true;
+}
+
+void rsx_video_begin_frame(void) {
+    // the GPU may still be reading the vertices written two frames ago
+    if (sFrameLabel[sBack]) wait_label(sFrameLabel[sBack]);
+    sVertexUsed = 0;
+    set_target(sBack);
+}
+
+void rsx_video_end_frame(void) {
+    if (sFlipPending) while (gcmGetFlipStatus()) usleep(100);
+    gcmResetFlipStatus();
+    sFrameLabel[sBack] = put_label();
+    gcmSetFlip(gRsx, sBack);
+    rsxFlushBuffer(gRsx);
+    gcmSetWaitFlip(gRsx);
+    sFlipPending = true;
+    sBack ^= 1;
+    sysUtilCheckCallback();
+}
+
+bool rsx_video_quit_requested(void) { return sQuit; }
+
+float *rsx_vertex_alloc(uint32_t bytes, uint32_t *offset) {
+    bytes = (bytes + 63) & ~63;
+    if (bytes > RSX_VERTEX_BYTES) return NULL;
+    if (sVertexUsed + bytes > RSX_VERTEX_BYTES) { rsx_video_finish(); sVertexUsed = 0; }
+    *offset = sVertexOffset[sBack] + sVertexUsed;
+    float *p = (float *) (sVertex[sBack] + sVertexUsed);
+    sVertexUsed += bytes;
+    return p;
+}
+
+const uint32_t *rsx_video_read_back(void) {
+    if (!sReadBack) return NULL;
+    rsxSetTransferImage(gRsx, GCM_TRANSFER_LOCAL_TO_MAIN, sReadBackOffset, gRsxWidth * 4, 0, 0,
+                        sColorOffset[sBack], gRsxWidth * 4, 0, 0, gRsxWidth, gRsxHeight, 4);
+    rsx_video_finish();
+    return sReadBack;
+}

@@ -11,3 +11,4 @@ run/
 *.n64
 *.v64
 baserom*
+build-gfx/

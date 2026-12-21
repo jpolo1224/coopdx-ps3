@@ -1,0 +1,28 @@
+name: gfxtest
+on:
+  push:
+    paths: ['gfxtest/**', 'gfxtest.mk', 'game/ps3/**', 'test/pc_reference.h', 'tools/patch-game.py', 'ps3/**', '.github/workflows/gfxtest.yml']
+  workflow_dispatch:
+jobs:
+  ps3:
+    runs-on: ubuntu-latest
+    container: hldtux/ps3dev:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sources
+        run: |
+          command -v python3 || (apt-get update -qq && apt-get install -y -qq python3 git)
+          git clone -q --depth 1 --branch v1.5.1 https://github.com/coop-deluxe/sm64coopdx ext/sm64coopdx
+          python3 tools/patch-game.py ext/sm64coopdx
+      - name: Build
+        shell: bash
+        run: make -f gfxtest.mk pkg -k 2>&1 | tee build.log; test -f coopdx-gfx-test.pkg
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coopdx-gfx-test
+          path: |
+            coopdx-gfx-test.pkg
+            coopdx-gfx-test.self
+            coopdx-gfx-test.elf
+            build.log
