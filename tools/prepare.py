@@ -53,11 +53,16 @@ for f in sorted(cn.iterdir()):
                     "    while (true) {\n        if (*aDataSize < (int64_t)sizeof(MPacketHeader)) { return; }\n        MPacketHeader header = cn_wire_header(aData);", name=f.name)
     if f.name == "utils.cpp":
         text = edit(text, "#include <filesystem>\n", "", name=f.name)
+        # The program's own file, for the hash CoopNet sends when it connects.
+        text = edit(text, "#endif\n    return \"\";\n",
+                    "#elif defined(__powerpc64__)\n    (void)path;\n    return PS3_EXECUTABLE;\n#endif\n    return \"\";\n", name=f.name)
     if f.name == "socket.cpp":
-        # Neither the Linux nor the macOS way to read a MAC address exists on PS3, and
-        # getifaddrs fails there anyway: give the loop a body that compiles and skips.
+        # getifaddrs here returns the console's one interface; its address comes from netCtl.
         text = edit(text, "            const unsigned char* hw = (unsigned char*)LLADDR(sdl);\n#endif\n",
-                    "            const unsigned char* hw = (unsigned char*)LLADDR(sdl);\n#else\n            const unsigned char* hw = nullptr;\n            continue;\n#endif\n", name=f.name)
+                    "            const unsigned char* hw = (unsigned char*)LLADDR(sdl);\n#else\n            unsigned char hw[6];\n            if (ps3_ether_addr(hw) != 0) { continue; }\n#endif\n", name=f.name)
+        # The checksum covers the low six bytes, lowest first: say so instead of reading memory.
+        text = edit(text, "    uint8_t* chunks = (uint8_t*)&info;\n", "", name=f.name)
+        text = edit(text, "~(chunks[i] * 37)", "~((uint8_t)(info >> (8 * i)) * 37)", name=f.name)
     out = gen / ("src" if f.suffix == ".cpp" else "include") / f.name
     out.write_text(text)
 

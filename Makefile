@@ -15,7 +15,7 @@ TITLE		:=	CoopNet lobby test
 APPID		:=	CNTS00001
 CONTENTID	:=	UP0001-$(APPID)_00-0000000000000000
 
-DEFINES		:=	-DJUICE_STATIC -DNO_SERVER -DSHA_BIG_ENDIAN=1 -DLOGGING=1
+DEFINES		:=	-DJUICE_STATIC -DNO_SERVER -DSHA_BIG_ENDIAN=1 -DPS3_EXECUTABLE='"/dev_hdd0/game/CNTS00001/USRDIR/EBOOT.BIN"' -DLOGGING=1
 CFLAGS		=	-O2 -g -Wall -Wno-unused-function -mcpu=cell $(MACHDEP) $(INCLUDE) $(DEFINES) \
 			-include $(CURDIR)/../ps3/compat/ps3compat.h
 CXXFLAGS	=	$(CFLAGS) -std=gnu++17 -include $(CURDIR)/../ps3/compat/ps3_mutex.hpp

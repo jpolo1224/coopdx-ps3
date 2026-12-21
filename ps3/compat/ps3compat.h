@@ -86,6 +86,7 @@ extern "C" {
 
 int ps3_fcntl(int fd, int cmd, ...);
 int pipe(int fds[2]);
+int ps3_ether_addr(unsigned char out[6]); /* the console's own MAC address; 0 = ok */
 int ps3_random(void *buf, size_t size); /* lv2 random bytes; 0 = ok */
 int ps3_ioctl(int fd, unsigned long request, ...);
 int getaddrinfo(const char *node, const char *service, const struct addrinfo *hints, struct addrinfo **res);

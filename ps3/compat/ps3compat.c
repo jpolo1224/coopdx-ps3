@@ -191,6 +191,14 @@ int getifaddrs(struct ifaddrs **ifap) {
 
 void freeifaddrs(struct ifaddrs *ifa) { free(ifa); }
 
+int ps3_ether_addr(unsigned char out[6]) {
+	union net_ctl_info info;
+	memset(&info, 0, sizeof(info));
+	if (netCtlGetInfo(NET_CTL_INFO_ETHER_ADDR, &info) != 0) return -1;
+	memcpy(out, &info, 6);
+	return 0;
+}
+
 /* sys_ss_random_number_generator */
 int ps3_random(void *buf, size_t size) {
 	lv2syscall3(865, 2, (u64)buf, (u64)size);
