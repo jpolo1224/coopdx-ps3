@@ -1,8 +1,6 @@
 name: survey
 # Compiles coopdx itself for PS3, file by file, to see what still needs porting. No ROM involved.
 on:
-  push:
-    paths: ['ps3/**', 'tools/gen-game.sh', 'tools/survey.sh', 'tools/patch-game.py', 'game/**', '.github/workflows/survey.yml']
   workflow_dispatch:
 jobs:
   survey:

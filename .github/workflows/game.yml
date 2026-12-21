@@ -4,8 +4,15 @@ on:
   push:
     paths: ['ps3/**', 'game/**', 'tools/gen-game.sh', 'tools/build-game.sh', 'tools/patch-game.py', 'tools/prepare.py', '.github/workflows/game.yml']
   workflow_dispatch:
+concurrency:
+  group: game
+  cancel-in-progress: true
 jobs:
-  ps3:
+  compile:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
     runs-on: ubuntu-latest
     container: hldtux/ps3dev:latest
     env:
@@ -14,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Host tools
-        run: (apt-get update -qq && apt-get install -y -qq python3 git gcc g++ make bsdextrautils curl) 2>&1 | tail -2
+        run: (apt-get update -qq && apt-get install -y -qq python3 git gcc g++ make bsdextrautils curl ccache) 2>&1 | tail -2
       - name: Sources
         shell: bash
         run: |
@@ -30,11 +37,61 @@ jobs:
           git -C ext/coopnet checkout -q $COOPNET_REF
           python3 tools/prepare.py
           bash tools/gen-game.sh ext/sm64coopdx
-      - name: Build
+      - uses: actions/cache@v4
+        with:
+          path: ccache
+          key: ccache-${{ matrix.part }}-${{ github.run_id }}
+          restore-keys: ccache-${{ matrix.part }}-
+      - name: Compile
         shell: bash
         run: |
-          set -o pipefail
-          bash tools/build-game.sh "$PWD" 2>&1 | tee build.log
+          export CCACHE_DIR=$PWD/ccache CCACHE_BASEDIR=$PWD CCACHE_COMPILERCHECK=content
+          rc=0; bash tools/build-game.sh "$PWD" compile ${{ matrix.part }} of 4 || rc=$?
+          ccache -s | head -8
+          cd build-game && tar cf ../objs.tar $(ls | grep -E '\.(o|err)$')
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: objs-${{ matrix.part }}
+          path: objs.tar
+          retention-days: 2
+          compression-level: 1
+  link:
+    needs: compile
+    runs-on: ubuntu-latest
+    container: hldtux/ps3dev:latest
+    env:
+      LIBJUICE_REF: 1e9b6038b721667523a0efd9fae35ac47a0d02ff   # v1.6.2
+      COOPNET_REF: 9d9b3dd4e87dba2fa3ca542ae32b73f43df32b0e
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host tools
+        run: (apt-get update -qq && apt-get install -y -qq python3 git gcc g++ make bsdextrautils curl ccache) 2>&1 | tail -2
+      - name: Sources
+        shell: bash
+        run: |
+          git clone -q --depth 1 --branch v1.5.1 https://github.com/coop-deluxe/sm64coopdx ext/sm64coopdx
+          python3 tools/patch-game.py ext/sm64coopdx
+          curl -fsSL https://www.lua.org/ftp/lua-5.3.5.tar.gz -o lua.tgz
+          echo "0c2eed3f960446e1a3e4b9a1ca2f3ff893b6ce41942cf54d5dd59ab4b3b058ac  lua.tgz" | sha256sum -c
+          mkdir -p ext/lua && tar xzf lua.tgz -C ext/lua --strip-components=1
+          for h in lua.h luaconf.h lauxlib.h lualib.h; do diff ext/lua/src/$h ext/sm64coopdx/lib/lua/include/$h || true; done
+          git clone -q https://github.com/paullouisageneau/libjuice ext/libjuice
+          git -C ext/libjuice checkout -q $LIBJUICE_REF
+          git clone -q https://github.com/coop-deluxe/coopnet ext/coopnet
+          git -C ext/coopnet checkout -q $COOPNET_REF
+          python3 tools/prepare.py
+          bash tools/gen-game.sh ext/sm64coopdx
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: objs-*
+          path: objs
+      - name: Link and pack
+        shell: bash
+        run: |
+          mkdir -p build-game; for t in objs/*/objs.tar; do tar xf $t -C build-game; done
+          bash tools/build-game.sh "$PWD" link 2>&1 | tee build.log
           mkdir -p pkgfiles/USRDIR
           for d in lang mods palettes dynos; do cp -r ext/sm64coopdx/$d pkgfiles/USRDIR/; done
           # nothing of Nintendo's cartridge may ever ship
@@ -50,4 +107,4 @@ jobs:
             coopdx.elf
             build.log
             build-game/link.log
-            build-game/*.err
+            build-game/coopdx.map
