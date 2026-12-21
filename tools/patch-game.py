@@ -141,5 +141,111 @@ for old, new, n in [
     s = s.replace(old, new)
 p.write_text(s)
 
+# Network packets are PC memory, copied. On this machine every number has to be turned, which needs
+# its size: the macros take it from the pointer's type. A length shorter than the type means the
+# low bytes, as it does on a PC. Strings, byte arrays and structs go through as they are.
+edit("src/pc/network/packets/packet.h",
+     ("void packet_write(struct Packet* packet, void* data, u16 length);\n", """#if IS_BIG_ENDIAN
+void packet_write_items(struct Packet* packet, const void* data, u32 itemSize, u16 length);
+void packet_read_items(struct Packet* packet, void* data, u32 itemSize, u16 length);
+void packet_swap_items(void* data, u32 itemSize, u32 length);
+#define PACKET_CLASS(d) __builtin_classify_type(*(d))
+#define PACKET_ITEM(d) (((PACKET_CLASS(d) >= 1 && PACKET_CLASS(d) <= 4) || PACKET_CLASS(d) == 8) ? sizeof(*(d)) : 1)
+#define packet_write(p, d, length) packet_write_items((p), (d), PACKET_ITEM(d), (length))
+#define packet_read(p, d, length) packet_read_items((p), (d), PACKET_ITEM(d), (length))
+#else
+void packet_write(struct Packet* packet, void* data, u16 length);
+#endif
+"""),
+     ("void packet_read(struct Packet* packet, void* data, u16 length);\n", "#if !IS_BIG_ENDIAN\nvoid packet_read(struct Packet* packet, void* data, u16 length);\n#endif\n"))
+edit("src/pc/network/packets/packet_read_write.c",
+     ("void packet_write(struct Packet* packet, void* data, u16 length) {\n", """#if IS_BIG_ENDIAN
+void packet_swap_items(void* data, u32 itemSize, u32 length) {
+    for (u8* b = data; itemSize > 1 && length >= itemSize; b += itemSize, length -= itemSize) {
+        for (u32 i = 0; i < itemSize / 2; i++) { u8 t = b[i]; b[i] = b[itemSize - 1 - i]; b[itemSize - 1 - i] = t; }
+    }
+}
+void packet_write_items(struct Packet* packet, const void* data, u32 itemSize, u16 length) {
+#else
+void packet_write(struct Packet* packet, void* data, u16 length) {
+#endif
+"""),
+     ("    memcpy(&packet->buffer[packet->cursor], data, length);\n", """#if IS_BIG_ENDIAN
+    if (packet->cursor + length > PACKET_LENGTH) { return; }
+    if (itemSize > 1 && length < itemSize) {
+        for (u32 i = 0; i < length; i++) { packet->buffer[packet->cursor + i] = ((const u8*)data)[itemSize - 1 - i]; }
+    } else {
+        memcpy(&packet->buffer[packet->cursor], data, length);
+        packet_swap_items(&packet->buffer[packet->cursor], itemSize, length);
+    }
+#else
+    memcpy(&packet->buffer[packet->cursor], data, length);
+#endif
+"""),
+     ("void packet_read(struct Packet* packet, void* data, u16 length) {\n", "#if IS_BIG_ENDIAN\nvoid packet_read_items(struct Packet* packet, void* data, u32 itemSize, u16 length) {\n#else\nvoid packet_read(struct Packet* packet, void* data, u16 length) {\n#endif\n"),
+     ("    memcpy(data, &packet->buffer[cursor], length);\n", """#if IS_BIG_ENDIAN
+    if (itemSize > 1 && length < itemSize) {
+        for (u32 i = 0; i < length; i++) { ((u8*)data)[itemSize - 1 - i] = packet->buffer[cursor + i]; }
+    } else {
+        memcpy(data, &packet->buffer[cursor], length);
+        packet_swap_items(data, itemSize, length);
+    }
+#else
+    memcpy(data, &packet->buffer[cursor], length);
+#endif
+"""),
+     ("    memcpy(&dstPacket->buffer[1], &dstPacket->seqId, 2);\n", "    u16 wireSeqId = LE_TO_HOST16(dstPacket->seqId);\n    memcpy(&dstPacket->buffer[1], &wireSeqId, 2);\n"),
+     ("    return localHash == packetHash;\n", "    return localHash == LE_TO_HOST32(packetHash);\n"),
+     ("    *seqId = packet->orderedSeqId;\n", "    *seqId = LE_TO_HOST16(packet->orderedSeqId);\n"))
+edit("src/pc/network/network.c",
+     ("    memcpy(&p->buffer[p->dataLength], &hash, sizeof(u32));\n", "    hash = LE_TO_HOST32(hash);\n    memcpy(&p->buffer[p->dataLength], &hash, sizeof(u32));\n"))
+edit("src/pc/network/packets/packet_reliable.c",
+     ("    memcpy(&seqId, &p->buffer[1], 2);\n", "    memcpy(&seqId, &p->buffer[1], 2);\n    seqId = LE_TO_HOST16(seqId);\n"))
+edit("src/pc/network/packets/packet_mod_list.c", ("        packet_read(p, 0, 0);\n", "        packet_read(p, (u8*)NULL, 0);\n"))
+for f in ("coin", "star", "item"):
+    edit("src/pc/network/packets/packet_collect_%s.c" % f, ("packet_read(p, &pos, sizeof(f32) * 3);", "packet_read(p, &pos[0], sizeof(f32) * 3);"))
+edit("src/pc/network/packets/packet_spawn_objects.c",
+     ("packet_read(p, &data.rawData, sizeof(u32) * OBJECT_NUM_FIELDS);", "packet_read(p, &data.rawData[0], sizeof(u32) * OBJECT_NUM_FIELDS);"))
+edit("src/pc/network/packets/packet_object.c",
+     ("        packet_write(p, so->extraFields[i], so->extraFieldsSizeBytes[i]);\n", """#if IS_BIG_ENDIAN
+        packet_write_items(p, so->extraFields[i], so->extraFieldsSizeBytes[i], so->extraFieldsSizeBytes[i]);
+#else
+        packet_write(p, so->extraFields[i], so->extraFieldsSizeBytes[i]);
+#endif
+"""),
+     ("        packet_read(p, so->extraFields[i], so->extraFieldsSizeBytes[i]);\n", """#if IS_BIG_ENDIAN
+        packet_read_items(p, so->extraFields[i], so->extraFieldsSizeBytes[i], so->extraFieldsSizeBytes[i]);
+#else
+        packet_read(p, so->extraFields[i], so->extraFieldsSizeBytes[i]);
+#endif
+"""))
+
+# The player packet is one packed struct: list its fields from the definition itself.
+import re
+p = root / "src/pc/network/packets/packet_player.c"
+s = p.read_text()
+body = s[s.index("struct PacketPlayerData {"):s.index("#pragma pack()")]
+swap = []
+for t, n, a in re.findall(r"^\s+(\w+)\s+(\w+)(\[\w+\])?;$", body, re.M):
+    assert t in ("u8", "u16", "s16", "u32", "s32", "f32", "Vec3s", "Vec3f"), t
+    if t == "u8": continue
+    size = {"6": 2, "s": 2, "f": 4, "2": 4}[t[-1]]
+    swap.append("    packet_swap_items(&data->%s, %d, sizeof(data->%s));" % (n, size, n))
+assert len(swap) == body.count(";") - 1 - len(re.findall(r"^\s+u8 ", body, re.M)), len(swap)
+func = "#pragma pack()\n\n#if IS_BIG_ENDIAN\nstatic void swap_packet_data(struct PacketPlayerData* data) {\n" + "\n".join(swap) + "\n}\n#else\n#define swap_packet_data(data)\n#endif\n"
+for old, new in [("#pragma pack()\n", func),
+                 ("    packet_write(&p, &data, sizeof(struct PacketPlayerData));\n", "    swap_packet_data(&data);\n    packet_write(&p, &data, sizeof(struct PacketPlayerData));\n"),
+                 ("    packet_read(p, &data, sizeof(struct PacketPlayerData));\n", "    packet_read(p, &data, sizeof(struct PacketPlayerData));\n    swap_packet_data(&data);\n"),
+                 ("*((u32*)(p->buffer + p->cursor + offsetof(struct PacketPlayerData, action))) == ACT_DEBUG_FREE_MOVE", "LE_TO_HOST32(*((u32*)(p->buffer + p->cursor + offsetof(struct PacketPlayerData, action)))) == ACT_DEBUG_FREE_MOVE")]:
+    assert s.count(old) == 1, (old, s.count(old))
+    s = s.replace(old, new)
+p.write_text(s)
+
+# Two 16-bit fields that share a 32-bit one sit the other way round here. Use the PC's order, so
+# the shared number means the same on both ends of a connection.
+edit("include/object_fields.h",
+     ("rawData.asU16[index][subIndex]", "rawData.asU16[index][(subIndex) ^ IS_BIG_ENDIAN]"),
+     ("rawData.asS16[index][subIndex]", "rawData.asS16[index][(subIndex) ^ IS_BIG_ENDIAN]"))
+
 done.touch()
 print("patch-game: ok")
