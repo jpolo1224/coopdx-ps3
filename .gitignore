@@ -19,3 +19,7 @@ build-game/
 build-pkg/
 pkgfiles/
 lua.tgz
+order-*
+pc.txt
+ppc.txt
+mac.txt

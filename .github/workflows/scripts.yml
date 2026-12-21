@@ -1,0 +1,21 @@
+name: scripts
+# Models and levels must read the same on a PC and on a big-endian CPU.
+on:
+  push:
+    paths: ['test/script_order.c', 'test/run-script-order.sh', 'tools/patch-game.py', '.github/workflows/scripts.yml']
+  workflow_dispatch:
+jobs:
+  order:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: (sudo apt-get update -qq && sudo apt-get install -y -qq gcc-powerpc64-linux-gnu libc6-dev-ppc64-cross qemu-user) 2>&1 | tail -2
+      - name: Compare
+        shell: bash
+        run: |
+          git clone -q --depth 1 --branch v1.5.1 https://github.com/coop-deluxe/sm64coopdx ext/sm64coopdx
+          python3 tools/patch-game.py ext/sm64coopdx
+          bash test/run-script-order.sh gcc pc
+          bash test/run-script-order.sh "powerpc64-linux-gnu-gcc -static" ppc qemu-ppc64
+          wc -l pc.txt ppc.txt; test "$(wc -l < pc.txt)" -gt 100
+          diff pc.txt ppc.txt && echo "same on both"

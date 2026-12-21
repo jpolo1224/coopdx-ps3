@@ -404,5 +404,57 @@ edit("src/pc/configfile.c",
      ("defaultConfigKeyChat[MAX_BINDS]       = { 0x001C,     VK_INVALID, VK_INVALID }", "defaultConfigKeyChat[MAX_BINDS]       = { 0x001C,     0x1008,     VK_INVALID }"),
      ("configKeyChat[MAX_BINDS]             = { 0x001C,     VK_INVALID, VK_INVALID }", "configKeyChat[MAX_BINDS]             = { 0x001C,     0x1008,     VK_INVALID }"))
 
+# Models and levels are scripts of words, and pack files hold them the way a PC keeps them in memory.
+# The PS3 keeps its own scripts in that order too, and every reader picks its bytes from the low end
+# of the word. So packs, mods and the built-in scripts are all read the same way.
+edit("include/platform_info.h",
+     ("#define DOUBLE_SIZE_ON_64_BIT", """// a value inside a model or level script, by the address it has on a PC
+#if IS_64_BIT && IS_BIG_ENDIAN
+#define CMD_FIELD(type, ptr) (*(type *) ((uintptr_t) (ptr) ^ (8 - sizeof(type))))
+#else
+#define CMD_FIELD(type, ptr) (*(type *) (ptr))
+#endif
+
+#define DOUBLE_SIZE_ON_64_BIT"""))
+edit("include/command_macros_base.h", ("#if IS_BIG_ENDIAN\n#if IS_64_BIT\n", "#if IS_BIG_ENDIAN && !IS_64_BIT\n#if IS_64_BIT\n"))
+edit("src/engine/geo_layout.h",
+     ('#include "macros.h"\n', '#include "macros.h"\n#include "platform_info.h"\n'),
+     ("    (gGeoLayoutCommand[CMD_PROCESS_OFFSET(offset)])\n", "    CMD_FIELD(u8, &gGeoLayoutCommand[CMD_PROCESS_OFFSET(offset)])\n"),
+     *[("    (*(%s *) &gGeoLayoutCommand[CMD_PROCESS_OFFSET(offset)])\n" % t, "    CMD_FIELD(%s, &gGeoLayoutCommand[CMD_PROCESS_OFFSET(offset)])\n" % t) for t in ("s16", "s32", "u32")])
+edit("src/engine/geo_layout.c",
+     ("(cmdPos[1] << 15) / 180", "(CMD_FIELD(s16, &cmdPos[1]) << 15) / 180"),
+     ("GeoLayoutJumpTable[gGeoLayoutCommand[0x00]]", "GeoLayoutJumpTable[cur_geo_cmd_u8(0x00)]"))
+edit("src/engine/graph_node_manager.c",
+     ('#include "graph_node.h"\n', '#include "graph_node.h"\n#include "platform_info.h"\n'),
+     ("    ret = *(*src)++;\n", "    ret = CMD_FIELD(s16, *src);\n    (*src)++;\n"))
+
+p = root / "src/engine/level_script.c"
+s = p.read_text()
+for old, new, n in [
+    ("(*(type *) (CMD_PROCESS_OFFSET(offset) + (u8 *) sCurrentCmd))", "CMD_FIELD(type, CMD_PROCESS_OFFSET(offset) + (u8 *) sCurrentCmd)", 1),
+    ("sCurrentCmd->size", "CMD_FIELD(u8, &sCurrentCmd->size)", 2),
+    ("sCurrentCmd->type", "CMD_FIELD(u8, &sCurrentCmd->type)", 6),
+    ('#include "level_script.h"\n', '#include "level_script.h"\n#include "platform_info.h"\n', 1)]:
+    assert s.count(old) == n, (old, s.count(old))
+    s = s.replace(old, new)
+p.write_text(s)
+
+edit("data/dynos_level.cpp",
+     ("    memcpy(&value, (void *) ((uintptr_t) aCmd + _Offset), sizeof(value));\n", """#if IS_BIG_ENDIAN
+    value = *(u64 *) (((uintptr_t) aCmd + _Offset) & ~7llu) >> (8 * (_Offset & 7));
+#else
+    memcpy(&value, (void *) ((uintptr_t) aCmd + _Offset), sizeof(value));
+#endif
+"""),
+     ("u64 aCmdSize = aCmd->mSize;", "u64 aCmdSize = CMD_FIELD(u8, &aCmd->mSize);"),
+     ("(_Cmd->mType & 0xFF)", "CMD_FIELD(u8, &_Cmd->mType)"))
+
+# Building a pack from its source files: take each word by value, not by its first four bytes.
+for name in ("geo", "lvl", "behavior"):
+    edit("data/dynos_bin_%s.cpp" % name,
+         ("DynOS_Pointer_Lua_Write(aFile, *(u32 *)_Head, aGfxData);", "DynOS_Pointer_Lua_Write(aFile, (u32) *_Head, aGfxData);"),
+         ("aFile->Write<u32>(*((u32 *) _Head));", "aFile->Write<u32>((u32) *_Head);"))
+edit("data/dynos_bin_pointer.cpp", ("u32 index = *((u32*)aPtr);", "u32 index = (u32) *((uintptr_t*)aPtr);"))
+
 done.touch()
 print("patch-game: ok")
