@@ -33,6 +33,10 @@ cn = root / "ext/coopnet/common"
 for f in sorted(cn.iterdir()):
     if f.suffix not in (".cpp", ".hpp", ".h"):
         continue
+    if f.name == "server.cpp":
+        # client only: ps3/server_stub.cpp stands in (see there)
+        shutil.copy(root / "ps3/server_stub.cpp", gen / "src/server_stub.cpp")
+        continue
     text = f.read_text()
     if f.name == "mpacket.cpp":
         text = edit(text, '#include "mpacket.hpp"\n', '#include "mpacket.hpp"\n#include "cn_wire.hpp"\n', name=f.name)

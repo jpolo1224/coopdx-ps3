@@ -18,7 +18,7 @@ CONTENTID	:=	UP0001-$(APPID)_00-0000000000000000
 DEFINES		:=	-DJUICE_STATIC -DNO_SERVER -DLOGGING=1
 CFLAGS		=	-O2 -g -Wall -Wno-unused-function -mcpu=cell $(MACHDEP) $(INCLUDE) $(DEFINES) \
 			-include $(CURDIR)/../ps3/compat/ps3compat.h
-CXXFLAGS	=	$(CFLAGS) -std=gnu++17
+CXXFLAGS	=	$(CFLAGS) -std=gnu++17 -include $(CURDIR)/../ps3/compat/ps3_mutex.hpp
 
 LDFLAGS		=	$(MACHDEP) -Wl,-Map,$(notdir $@).map
 
