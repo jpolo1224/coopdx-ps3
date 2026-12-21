@@ -305,5 +305,21 @@ edit("src/pc/djui/djui_gfx.c",
 #endif
         return clamp("""))
 
+# Lobbies, the way the coopdx team asks ports to do it (sm64coopdx issue 1513): public lobbies under
+# the name the Android, iOS and VR ports share, private ones under the normal name.
+edit("src/pc/network/coopnet/coopnet.c",
+     ("bool ns_coopnet_query(QueryCallbackPtr callback, QueryFinishCallbackPtr finishCallback, const char* password) {\n", """static const char* lobby_game_name(const char* password) {
+#ifdef TARGET_PS3
+    if (!password || !password[0]) { return "sm64coop-android"; }
+#endif
+    return GAME_NAME;
+}
+
+bool ns_coopnet_query(QueryCallbackPtr callback, QueryFinishCallbackPtr finishCallback, const char* password) {
+"""),
+     ("coopnet_lobby_list_get(GAME_NAME, password)", "coopnet_lobby_list_get(lobby_game_name(password), password)"),
+     ("coopnet_lobby_update(sLocalLobbyId, GAME_NAME,", "coopnet_lobby_update(sLocalLobbyId, lobby_game_name(gCoopNetPassword),"),
+     ("coopnet_lobby_create(GAME_NAME,", "coopnet_lobby_create(lobby_game_name(gCoopNetPassword),"))
+
 done.touch()
 print("patch-game: ok")
