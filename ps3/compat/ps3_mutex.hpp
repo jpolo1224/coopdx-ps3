@@ -19,3 +19,20 @@ private:
 };
 }
 #endif
+
+// This toolchain's libstdc++ was built without its C99 parts, but newlib has the functions.
+#include <cstdlib>
+#include <cstdio>
+#include <string>
+#include <stdlib.h>
+#include <stdio.h>
+namespace std {
+using ::strtof;
+using ::strtold;
+using ::strtoll;
+using ::strtoull;
+using ::snprintf;
+using ::vsnprintf;
+inline string to_string(double v) { char s[352]; ::snprintf(s, sizeof(s), "%f", v); return s; }
+inline string to_string(float v) { return to_string((double) v); }
+}

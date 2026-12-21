@@ -30,6 +30,7 @@
 #define IPV6_V6ONLY 27
 #endif
 struct in6_addr { uint8_t s6_addr[16]; };
+static const struct in6_addr in6addr_any __attribute__((unused)) = { { 0 } };
 struct sockaddr_in6 {
 	uint8_t sin6_len;
 	sa_family_t sin6_family;

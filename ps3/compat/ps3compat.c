@@ -206,6 +206,9 @@ int ps3_random(void *buf, size_t size) {
 }
 
 /* pthreads on lv2 */
+#ifndef PS3_THREAD_STACK
+#define PS3_THREAD_STACK (256 * 1024)
+#endif
 int pthread_mutexattr_init(pthread_mutexattr_t *a) { a->type = PTHREAD_MUTEX_NORMAL; return 0; }
 int pthread_mutexattr_settype(pthread_mutexattr_t *a, int type) { a->type = type; return 0; }
 int pthread_mutexattr_destroy(pthread_mutexattr_t *a) { (void)a; return 0; }
@@ -245,30 +248,51 @@ int pthread_mutex_destroy(pthread_mutex_t *m) {
 	return 0;
 }
 
+int pthread_mutex_trylock(pthread_mutex_t *m) { mutex_ready(m); return sysMutexTryLock(m->id) ? EBUSY : 0; }
+
+int pthread_attr_init(pthread_attr_t *a) { memset(a, 0, sizeof(*a)); return 0; }
+int pthread_attr_destroy(pthread_attr_t *a) { (void)a; return 0; }
+int pthread_attr_setdetachstate(pthread_attr_t *a, int state) { a->detached = state == PTHREAD_CREATE_DETACHED; return 0; }
+int pthread_attr_setstacksize(pthread_attr_t *a, size_t size) { a->stack = size; return 0; }
+/* lv2 always supplies the stack itself; only the size carries over. */
+int pthread_attr_setstack(pthread_attr_t *a, void *stack, size_t size) { (void)stack; a->stack = size; return 0; }
+
 struct ps3_pthread {
 	sys_ppu_thread_t id;
 	void *(*fn)(void *);
 	void *arg;
 	void *ret;
+	volatile int left; /* one of: the thread ended, somebody detached it. The second one frees. */
+	int detached;
 };
 
-static void thread_entry(void *p) {
-	struct ps3_pthread *t = (struct ps3_pthread *)p;
-	t->ret = t->fn(t->arg);
+static __thread struct ps3_pthread *current_thread;
+
+static void thread_finish(struct ps3_pthread *t) {
+	if (t->detached) free(t);
+	else if (__sync_fetch_and_add(&t->left, 1) == 1) free(t);
 	sysThreadExit(0);
 }
 
+static void thread_entry(void *p) {
+	struct ps3_pthread *t = (struct ps3_pthread *)p;
+	current_thread = t;
+	t->ret = t->fn(t->arg);
+	thread_finish(t);
+}
+
 int pthread_create(pthread_t *out, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) {
-	(void)attr;
 	struct ps3_pthread *t = calloc(1, sizeof(*t));
+	size_t stack = attr && attr->stack ? attr->stack : PS3_THREAD_STACK;
 	if (!t) return EAGAIN;
 	t->fn = fn;
 	t->arg = arg;
-	if (sysThreadCreate(&t->id, thread_entry, t, 1000, 256 * 1024, THREAD_JOINABLE, (char *)"juice") != 0) {
+	t->detached = attr && attr->detached;
+	*out = t; /* before it starts: the thread may read its own handle */
+	if (sysThreadCreate(&t->id, thread_entry, t, 1000, stack, t->detached ? 0 : THREAD_JOINABLE, (char *)"pthread") != 0) {
 		free(t);
 		return EAGAIN;
 	}
-	*out = t;
 	return 0;
 }
 
@@ -279,3 +303,17 @@ int pthread_join(pthread_t t, void **ret) {
 	free(t);
 	return 0;
 }
+
+int pthread_detach(pthread_t t) {
+	sysThreadDetach(t->id);
+	if (__sync_fetch_and_add(&t->left, 1) == 1) free(t);
+	return 0;
+}
+
+void pthread_exit(void *ret) {
+	current_thread->ret = ret;
+	thread_finish(current_thread);
+	for (;;) ;
+}
+
+int pthread_cancel(pthread_t t) { (void)t; return ENOSYS; }

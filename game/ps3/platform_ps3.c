@@ -1,0 +1,277 @@
+// The PS3 side of coopdx's platform layer: window, sound, controller, clock and folders.
+// tools/patch-game.py makes the game use the structs below in place of its SDL ones.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <sys/process.h>
+#include <sys/systime.h>
+#include <sys/thread.h>
+#include <sys/mutex.h>
+#include <io/pad.h>
+#include <audio/audio.h>
+#include "rsx_video.h"
+#include <ultra64.h>
+#include "pc/configfile.h"
+#include "pc/pc_main.h"
+#include "pc/gfx/gfx_window_manager_api.h"
+#include "pc/audio/audio_api.h"
+#include "pc/controller/controller_api.h"
+#include "pc/controller/controller_mouse.h"
+#include "pc/djui/djui.h"
+#include "pc/djui/djui_panel_pause.h"
+
+SYS_PROCESS_PARAM(1001, 0x200000);
+
+#define GAME_DIR "/dev_hdd0/game/COOPDX001/USRDIR"
+
+// ---------------------------------------------------------------- folders and errors
+
+// Settings, saves and added mods live apart from what the package installs.
+const char *sys_user_path(void) { mkdir(GAME_DIR "/user", 0777); return GAME_DIR "/user"; }
+const char *sys_resource_path(void) { return GAME_DIR; }
+const char *sys_exe_path_dir(void) { return GAME_DIR; }
+const char *sys_exe_path_file(void) { return GAME_DIR "/EBOOT.BIN"; }
+
+void ps3_fatal(const char *msg) {
+    printf("FATAL ERROR: %s\n", msg);
+    fflush(stdout);
+    FILE *f = fopen(GAME_DIR "/error.txt", "w");
+    if (f) { fprintf(f, "%s\n", msg); fclose(f); }
+    exit(1);
+}
+
+// ---------------------------------------------------------------- clock
+
+uint64_t ps3_ticks(void) { return __gettime(); }
+uint64_t ps3_tick_rate(void) { return sysGetTimebaseFrequency(); }
+
+const char *ps3_key_name(int code) {
+    static char name[16];
+    if (code >= 4 && code < 30) snprintf(name, sizeof(name), "%c", 'A' + code - 4);
+    else if (code >= 30 && code < 40) snprintf(name, sizeof(name), "%d", (code - 29) % 10);
+    else if (code) snprintf(name, sizeof(name), "Key %d", code);
+    else name[0] = 0;
+    return name;
+}
+
+// ---------------------------------------------------------------- window
+
+static void window_init(const char *title) { (void) title; if (!rsx_video_init()) ps3_fatal("Could not start the display."); }
+static void window_callbacks(kb_callback_t a, kb_callback_t b, void (*c)(void), void (*d)(char *), void (*e)(char *, int)) { (void) a; (void) b; (void) c; (void) d; (void) e; }
+static void window_scroll(void (*cb)(float, float)) { (void) cb; }
+static void window_main_loop(void (*frame)(void)) { frame(); if (rsx_video_quit_requested()) game_exit(); }
+static void window_dimensions(uint32_t *w, uint32_t *h) { *w = gRsxWidth; *h = gRsxHeight; }
+static void window_events(void) {}
+static bool window_start_frame(void) { return true; }
+static void window_swap_begin(void) { rsx_video_end_frame(); }
+static void window_swap_end(void) {}
+static double window_time(void) { return (double) ps3_ticks() / ps3_tick_rate(); }
+static void window_shutdown(void) {}
+static void window_text_input(void) {}
+static char *window_get_clipboard(void) { static char none[1]; return none; }
+static void window_set_clipboard(const char *s) { (void) s; }
+static void window_cursor(bool on) { (void) on; }
+static void window_delay(unsigned int ms) { usleep(ms * 1000); }
+static int window_msaa(void) { return 0; }
+static void window_title(const char *s) { (void) s; }
+static void window_reset_title(void) {}
+static bool window_focus(void) { return true; }
+
+struct GfxWindowManagerAPI gfx_ps3 = {
+    window_init, window_callbacks, window_scroll, window_main_loop, window_dimensions, window_events,
+    window_start_frame, window_swap_begin, window_swap_end, window_time, window_shutdown,
+    window_text_input, window_text_input, window_get_clipboard, window_set_clipboard, window_cursor,
+    window_delay, window_msaa, window_title, window_reset_title, window_focus,
+};
+
+// ---------------------------------------------------------------- sound: 32 kHz stereo in, 48 kHz out
+
+#define RING 16384 // frames, power of two
+static s16 sRing[RING][2];
+static volatile u32 sRingWrite, sRingRead;
+static u32 sAudioPort;
+static audioPortConfig sAudioConfig;
+static sys_ppu_thread_t sAudioThreadId;
+static volatile bool sAudioRunning;
+
+static void audio_loop(void *arg) {
+    (void) arg;
+    u32 block = 0, third = 0; // position between two input frames, in thirds
+    float *data = (float *) (u64) sAudioConfig.audioDataStart;
+    while (sAudioRunning) {
+        u32 playing = (u32) *(volatile u64 *) (u64) sAudioConfig.readIndex;
+        if ((block + sAudioConfig.numBlocks - playing) % sAudioConfig.numBlocks > 4) { usleep(1000); continue; }
+        float *out = data + block * AUDIO_BLOCK_SAMPLES * 2;
+        for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+            if ((s32) (sRingWrite - sRingRead) < 3) { out[i * 2] = out[i * 2 + 1] = 0; continue; }
+            const s16 *a = sRing[sRingRead % RING], *b = sRing[(sRingRead + 1) % RING];
+            float t = third / 3.0f;
+            out[i * 2] = (a[0] + (b[0] - a[0]) * t) / 32768.0f;
+            out[i * 2 + 1] = (a[1] + (b[1] - a[1]) * t) / 32768.0f;
+            third += 2;
+            if (third >= 3) { third -= 3; sRingRead++; }
+        }
+        block = (block + 1) % sAudioConfig.numBlocks;
+    }
+    sysThreadExit(0);
+}
+
+static bool audio_start(void) {
+    audioPortParam param = { AUDIO_PORT_2CH, AUDIO_BLOCK_8, 0, 1.0f };
+    if (audioInit() || audioPortOpen(&param, &sAudioPort) || audioGetPortConfig(sAudioPort, &sAudioConfig)) return false;
+    if (audioPortStart(sAudioPort)) return false;
+    sAudioRunning = true;
+    return sysThreadCreate(&sAudioThreadId, audio_loop, NULL, 500, 64 * 1024, THREAD_JOINABLE, (char *) "coopdx audio") == 0;
+}
+static int audio_buffered(void) { return (int) (sRingWrite - sRingRead); }
+static int audio_desired(void) { return 1100; }
+static void audio_play(const uint8_t *buf, size_t len) {
+    if (audio_buffered() >= 6000) return;
+    const s16 *in = (const s16 *) buf;
+    u32 w = sRingWrite;
+    for (size_t i = 0; i < len / 4; i++, w++) { sRing[w % RING][0] = in[i * 2]; sRing[w % RING][1] = in[i * 2 + 1]; }
+    __sync_synchronize();
+    sRingWrite = w;
+}
+static void audio_stop(void) {
+    if (!sAudioRunning) return;
+    u64 rv;
+    sAudioRunning = false;
+    sysThreadJoin(sAudioThreadId, &rv);
+    audioPortStop(sAudioPort);
+    audioPortClose(sAudioPort);
+    audioQuit();
+}
+
+struct AudioAPI audio_ps3 = { audio_start, audio_buffered, audio_desired, audio_play, audio_stop };
+
+// ---------------------------------------------------------------- controller, numbered as SDL does
+
+enum { B_A, B_B, B_X, B_Y, B_BACK, B_GUIDE, B_START, B_LSTICK, B_RSTICK, B_LSHOULDER, B_RSHOULDER, B_UP, B_DOWN, B_LEFT, B_RIGHT, B_COUNT = 32 };
+static u32 sBinds[64][2];
+static int sNumBinds;
+static bool sButtons[B_COUNT];
+static u32 sLastButton = VK_INVALID;
+static padData sPad;
+
+static void pad_add(u32 mask, const u32 *keys) {
+    for (int i = 0; i < MAX_BINDS; i++)
+        if (keys[i] >= VK_BASE_SDL_GAMEPAD && keys[i] < VK_BASE_SDL_GAMEPAD + B_COUNT && sNumBinds < 64) {
+            sBinds[sNumBinds][0] = keys[i] - VK_BASE_SDL_GAMEPAD;
+            sBinds[sNumBinds++][1] = mask;
+        }
+}
+
+static void pad_bind(void) {
+    sNumBinds = 0;
+    pad_add(A_BUTTON, configKeyA); pad_add(B_BUTTON, configKeyB); pad_add(X_BUTTON, configKeyX); pad_add(Y_BUTTON, configKeyY);
+    pad_add(Z_TRIG, configKeyZ); pad_add(L_TRIG, configKeyL); pad_add(R_TRIG, configKeyR); pad_add(START_BUTTON, configKeyStart);
+    pad_add(STICK_UP, configKeyStickUp); pad_add(STICK_DOWN, configKeyStickDown); pad_add(STICK_LEFT, configKeyStickLeft); pad_add(STICK_RIGHT, configKeyStickRight);
+    pad_add(U_CBUTTONS, configKeyCUp); pad_add(D_CBUTTONS, configKeyCDown); pad_add(L_CBUTTONS, configKeyCLeft); pad_add(R_CBUTTONS, configKeyCRight);
+    pad_add(U_JPAD, configKeyDUp); pad_add(D_JPAD, configKeyDDown); pad_add(L_JPAD, configKeyDLeft); pad_add(R_JPAD, configKeyDRight);
+}
+
+static void pad_init(void) { ioPadInit(7); pad_bind(); }
+
+static void pad_button(int i, bool now) {
+    bool before = sButtons[i];
+    sButtons[i] = now;
+    if (now && !before) {
+        sLastButton = i;
+        djui_panel_pause_disconnect_key_update(VK_BASE_SDL_GAMEPAD + i);
+        djui_interactable_on_key_down(VK_BASE_SDL_GAMEPAD + i);
+    } else if (before && !now) djui_interactable_on_key_up(VK_BASE_SDL_GAMEPAD + i);
+}
+
+static s16 axis(u32 v) { int a = ((int) (v & 255) - 128) * 257; return a > 32767 ? 32767 : a < -32767 ? -32767 : a; }
+
+// update_analog_stick() from controller_sdl.c
+static void pad_stick(s8 *out_x, s8 *out_y, s16 x, s16 y) {
+    float dead = configStickDeadzone * DEADZONE_STEP, m = sqrtf((float) x * x + (float) y * y);
+    if (m <= dead || m == 0) return;
+    float dx = x / m, dy = y / m, scale = 1.0f / fmaxf(fabsf(dx), fabsf(dy)), most = 0x8000 * scale;
+    m = fminf((m - dead) * (most / (most - dead)) / 0x100, scale * 127.0f);
+    *out_x = dx * m;
+    *out_y = -dy * m;
+}
+
+static void pad_read(OSContPad *pad) {
+    padInfo info;
+    int port = configGamepadNumber < 7 ? configGamepadNumber : 0;
+    if (configDisableGamepads) return;
+    ioPadGetInfo(&info);
+    if (!info.status[port]) memset(&sPad, 0, sizeof(sPad));
+    else {
+        padData now;
+        // a length of 0 means nothing changed since the last read
+        if (ioPadGetData(port, &now) == 0 && now.len > 0) sPad = now;
+    }
+    bool here = info.status[port] && sPad.len > 0;
+    pad_button(B_A, sPad.BTN_CROSS); pad_button(B_B, sPad.BTN_CIRCLE); pad_button(B_X, sPad.BTN_SQUARE); pad_button(B_Y, sPad.BTN_TRIANGLE);
+    pad_button(B_BACK, sPad.BTN_SELECT); pad_button(B_START, sPad.BTN_START); pad_button(B_LSTICK, sPad.BTN_L3); pad_button(B_RSTICK, sPad.BTN_R3);
+    pad_button(B_LSHOULDER, sPad.BTN_L1); pad_button(B_RSHOULDER, sPad.BTN_R1);
+    pad_button(B_UP, sPad.BTN_UP); pad_button(B_DOWN, sPad.BTN_DOWN); pad_button(B_LEFT, sPad.BTN_LEFT); pad_button(B_RIGHT, sPad.BTN_RIGHT);
+    pad_button(VK_LTRIGGER - VK_BASE_SDL_GAMEPAD, sPad.BTN_L2); pad_button(VK_RTRIGGER - VK_BASE_SDL_GAMEPAD, sPad.BTN_R2);
+
+    u32 down = 0;
+    for (int i = 0; i < sNumBinds; i++) if (sButtons[sBinds[i][0]]) down |= sBinds[i][1];
+    pad->button |= down;
+    if ((down & STICK_XMASK) == STICK_LEFT) pad->stick_x = -128; else if ((down & STICK_XMASK) == STICK_RIGHT) pad->stick_x = 127;
+    if ((down & STICK_YMASK) == STICK_DOWN) pad->stick_y = -128; else if ((down & STICK_YMASK) == STICK_UP) pad->stick_y = 127;
+    if (!here) return;
+
+    s16 lx = axis(sPad.ANA_L_H), ly = axis(sPad.ANA_L_V), rx = axis(sPad.ANA_R_H), ry = axis(sPad.ANA_R_V), t;
+    if (configStick.rotateLeft) { t = lx; lx = -ly; ly = t; }
+    if (configStick.rotateRight) { t = rx; rx = -ry; ry = t; }
+    if (configStick.invertLeftX) lx = -lx;
+    if (configStick.invertLeftY) ly = -ly;
+    if (configStick.invertRightX) rx = -rx;
+    if (configStick.invertRightY) ry = -ry;
+    if (rx < -0x4000) pad->button |= L_CBUTTONS;
+    if (rx > 0x4000) pad->button |= R_CBUTTONS;
+    if (ry < -0x4000) pad->button |= U_CBUTTONS;
+    if (ry > 0x4000) pad->button |= D_CBUTTONS;
+    pad_stick(&pad->stick_x, &pad->stick_y, lx, ly);
+    pad_stick(&pad->ext_stick_x, &pad->ext_stick_y, rx, ry);
+}
+
+static u32 pad_rawkey(void) { u32 k = sLastButton; sLastButton = VK_INVALID; return k; }
+
+static void pad_rumble(float strength, float seconds) {
+    (void) seconds;
+    padActParam act;
+    memset(&act, 0, sizeof(act));
+    act.small_motor = strength > 0;
+    act.large_motor = (u8) (fminf(strength, 1.0f) * 255);
+    ioPadSetActDirect(configGamepadNumber < 7 ? configGamepadNumber : 0, &act);
+}
+static void pad_rumble_stop(void) { pad_rumble(0, 0); }
+static void pad_shutdown(void) { pad_rumble_stop(); ioPadEnd(); }
+
+struct ControllerAPI controller_ps3 = { VK_BASE_SDL_GAMEPAD, pad_init, pad_read, pad_rawkey, pad_rumble, pad_rumble_stop, pad_bind, pad_shutdown };
+
+// ---------------------------------------------------------------- no mouse
+
+bool mouse_init_ok, mouse_relative_enabled;
+u32 mouse_buttons, mouse_window_buttons, mouse_window_buttons_pressed, mouse_window_buttons_released, mouse_scroll_timestamp;
+s32 mouse_x, mouse_y, mouse_window_x, mouse_window_y;
+f32 mouse_scroll_x, mouse_scroll_y;
+void controller_mouse_read_window(void) {}
+void controller_mouse_read_relative(void) {}
+void controller_mouse_enter_relative(void) {}
+void controller_mouse_leave_relative(void) {}
+void mouse_on_scroll(float x, float y) { (void) x; (void) y; }
+
+// ---------------------------------------------------------------- no update check (it would offer PC builds)
+
+bool gUpdateMessage;
+void show_update_popup(void) {}
+void check_for_updates(void) {}
+
+// ---------------------------------------------------------------- no Mumble link
+
+void mumble_init(void) {}
+void mumble_update(void) {}

@@ -12,3 +12,10 @@ run/
 *.v64
 baserom*
 build-gfx/
+*.elf
+*.pkg
+*.self
+build-game/
+build-pkg/
+pkgfiles/
+lua.tgz

@@ -1,0 +1,53 @@
+name: game
+# The whole game as a PKG. No ROM is used here and none is in the package: the player adds their own.
+on:
+  push:
+    paths: ['ps3/**', 'game/**', 'tools/gen-game.sh', 'tools/build-game.sh', 'tools/patch-game.py', 'tools/prepare.py', '.github/workflows/game.yml']
+  workflow_dispatch:
+jobs:
+  ps3:
+    runs-on: ubuntu-latest
+    container: hldtux/ps3dev:latest
+    env:
+      LIBJUICE_REF: 1e9b6038b721667523a0efd9fae35ac47a0d02ff   # v1.6.2
+      COOPNET_REF: 9d9b3dd4e87dba2fa3ca542ae32b73f43df32b0e
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host tools
+        run: (apt-get update -qq && apt-get install -y -qq python3 git gcc g++ make bsdextrautils curl) 2>&1 | tail -2
+      - name: Sources
+        shell: bash
+        run: |
+          git clone -q --depth 1 --branch v1.5.1 https://github.com/coop-deluxe/sm64coopdx ext/sm64coopdx
+          python3 tools/patch-game.py ext/sm64coopdx
+          curl -fsSL https://www.lua.org/ftp/lua-5.3.5.tar.gz -o lua.tgz
+          echo "0c2eed3f960446e1a3e4b9a1ca2f3ff893b6ce41942cf54d5dd59ab4b3b058ac  lua.tgz" | sha256sum -c
+          mkdir -p ext/lua && tar xzf lua.tgz -C ext/lua --strip-components=1
+          for h in lua.h luaconf.h lauxlib.h lualib.h; do diff -q ext/lua/src/$h ext/sm64coopdx/lib/lua/include/$h || diff ext/lua/src/$h ext/sm64coopdx/lib/lua/include/$h | head -20; done
+          git clone -q https://github.com/paullouisageneau/libjuice ext/libjuice
+          git -C ext/libjuice checkout -q $LIBJUICE_REF
+          git clone -q https://github.com/coop-deluxe/coopnet ext/coopnet
+          git -C ext/coopnet checkout -q $COOPNET_REF
+          python3 tools/prepare.py
+          bash tools/gen-game.sh ext/sm64coopdx
+      - name: Build
+        shell: bash
+        run: |
+          set -o pipefail
+          bash tools/build-game.sh "$PWD" 2>&1 | tee build.log
+          mkdir -p pkgfiles/USRDIR
+          for d in lang mods palettes dynos; do cp -r ext/sm64coopdx/$d pkgfiles/USRDIR/; done
+          # nothing of Nintendo's cartridge may ever ship
+          ! find pkgfiles -iname '*.z64' -o -iname '*.n64' -o -iname '*.v64' -o -iname 'baserom*' | grep .
+          make -f game.mk coopdx.pkg 2>&1 | tee -a build.log
+          test -f coopdx.pkg
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coopdx
+          path: |
+            coopdx.pkg
+            coopdx.elf
+            build.log
+            build-game/link.log
+            build-game/*.err

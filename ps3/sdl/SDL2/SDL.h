@@ -138,6 +138,9 @@ const char *ps3_key_name(int scancode);
 #define SDL_NumJoysticks() 1
 #define SDL_JoystickNameForIndex(i) "PS3 controller"
 
+typedef struct { int refresh_rate; } SDL_DisplayMode;
+static inline int SDL_GetCurrentDisplayMode(int display, SDL_DisplayMode *mode) { (void) display; mode->refresh_rate = 60; return 0; }
+
 uint64_t ps3_ticks(void);
 uint64_t ps3_tick_rate(void);
 #define SDL_GetPerformanceCounter() ps3_ticks()

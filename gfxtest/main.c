@@ -118,7 +118,9 @@ static void build_cells(void) {
         cc.cm.flags = rnd() & 0x3F;
         if (cc.cm.texture_edge) cc.cm.use_alpha = true;
         generate(&cc);
-        expect(add(T_RANDOM, &cc));
+        bool invalid = false; // PC's shader for these does not compile, see fp_test.c
+        if (!cc.cm.use_alpha && cc.cm.use_2cycle) for (int j = 8; j < 12; j++) invalid |= cc.shader_commands[j] == SHADER_COMBINEDA;
+        if (!invalid) expect(add(T_RANDOM, &cc));
     }
     for (int i = 0; i < 120; i++) {
         struct Cell *c = add(T_EFFECT, &game[rnd() % ngame]);
