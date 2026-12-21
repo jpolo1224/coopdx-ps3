@@ -1,6 +1,5 @@
 #pragma once
-/* The PS3 cannot list its network interfaces: getifaddrs always fails, so callers fall back
- * to what the socket itself reports (libjuice) or to the default info bits (CoopNet). */
+/* One entry: the console's own IPv4 address, from netCtl (netCtlInit must have been called). */
 #include <sys/socket.h>
 struct ifaddrs {
 	struct ifaddrs *ifa_next;
@@ -14,8 +13,8 @@ struct ifaddrs {
 #ifdef __cplusplus
 extern "C" {
 #endif
-static inline int getifaddrs(struct ifaddrs **ifap) { *ifap = 0; errno = ENOSYS; return -1; }
-static inline void freeifaddrs(struct ifaddrs *ifa) { (void)ifa; }
+int getifaddrs(struct ifaddrs **ifap);
+void freeifaddrs(struct ifaddrs *ifa);
 #ifdef __cplusplus
 }
 #endif

@@ -10,6 +10,9 @@
 #include <lv2/thread.h>
 #include "pthread.h"
 #include "sys/ioctl.h"
+#include "ifaddrs.h"
+#include <net/netctl.h>
+#include <ppu-lv2.h>
 
 #undef fcntl
 #undef ioctl
@@ -166,6 +169,32 @@ int __attribute__((weak)) clock_gettime(clockid_t clk, struct timespec *ts) {
 	ts->tv_sec = (time_t)sec;
 	ts->tv_nsec = (long)nsec;
 	return 0;
+}
+
+int getifaddrs(struct ifaddrs **ifap) {
+	union net_ctl_info info;
+	struct { struct ifaddrs ifa; struct sockaddr_in addr; } *e;
+	*ifap = NULL;
+	memset(&info, 0, sizeof(info));
+	if (netCtlGetInfo(NET_CTL_INFO_IP_ADDRESS, &info) != 0) { errno = ENETDOWN; return -1; }
+	e = calloc(1, sizeof(*e));
+	if (!e) { errno = ENOMEM; return -1; }
+	if (!inet_aton(info.ip_address, &e->addr.sin_addr)) { free(e); errno = ENETDOWN; return -1; }
+	e->addr.sin_len = sizeof(e->addr);
+	e->addr.sin_family = AF_INET;
+	e->ifa.ifa_name = (char *)"net0";
+	e->ifa.ifa_flags = IFF_UP;
+	e->ifa.ifa_addr = (struct sockaddr *)&e->addr;
+	*ifap = &e->ifa;
+	return 0;
+}
+
+void freeifaddrs(struct ifaddrs *ifa) { free(ifa); }
+
+/* sys_ss_random_number_generator */
+int ps3_random(void *buf, size_t size) {
+	lv2syscall3(865, 2, (u64)buf, (u64)size);
+	return (int)p1;
 }
 
 /* pthreads on lv2 */

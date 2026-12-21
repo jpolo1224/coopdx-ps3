@@ -4,3 +4,5 @@ ext/
 *.elf
 *.self
 *.pkg
+build-mac/
+out/

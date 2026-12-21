@@ -23,7 +23,12 @@ juice = root / "ext/libjuice"
 for c in sorted((juice / "src").glob("*.c")):
     if c.name == "server.c":
         continue
-    shutil.copy(c, gen / "src" / f"juice_{c.name}")
+    text = c.read_text()
+    if c.name == "random.c":
+        # Real random bytes on PS3: these make the ICE passwords and transaction ids.
+        text = edit(text, "#elif defined(_WIN32)\n\n#ifndef _WIN32_WINNT",
+                    "#elif defined(__powerpc64__)\n\nstatic int random_bytes(void *buf, size_t size) { return ps3_random(buf, size); }\n\n#elif defined(_WIN32)\n\n#ifndef _WIN32_WINNT", name=c.name)
+    (gen / "src" / f"juice_{c.name}").write_text(text)
 for h in (juice / "src").glob("*.h"):
     shutil.copy(h, gen / "include" / h.name)
 shutil.copytree(juice / "include/juice", gen / "include/juice")

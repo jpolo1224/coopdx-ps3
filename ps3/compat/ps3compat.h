@@ -86,6 +86,7 @@ extern "C" {
 
 int ps3_fcntl(int fd, int cmd, ...);
 int pipe(int fds[2]);
+int ps3_random(void *buf, size_t size); /* lv2 random bytes; 0 = ok */
 int ps3_ioctl(int fd, unsigned long request, ...);
 int getaddrinfo(const char *node, const char *service, const struct addrinfo *hints, struct addrinfo **res);
 void freeaddrinfo(struct addrinfo *res);
@@ -97,6 +98,10 @@ int clock_gettime(clockid_t clk, struct timespec *ts);
 #ifdef __cplusplus
 }
 #endif
+
+/* libjuice's own htonll swaps the two halves even when htonl does nothing. */
+#define htonll(x) ((uint64_t)(x))
+#define ntohll(x) ((uint64_t)(x))
 
 #define fcntl ps3_fcntl
 #define ioctl ps3_ioctl
