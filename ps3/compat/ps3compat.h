@@ -12,6 +12,44 @@
 #include <sys/socket.h>
 #include <sys/select.h>
 #include <netdb.h>
+#include <netinet/in.h>
+#include <time.h>
+
+/* lv2 has no IPv6. The types exist so IPv6-aware code compiles; socket(AF_INET6) then fails and
+ * that code falls back to IPv4, as it does on any IPv4-only host. */
+#ifndef AF_INET6
+#define AF_INET6 24
+#endif
+#ifndef PF_INET6
+#define PF_INET6 AF_INET6
+#endif
+#ifndef INET6_ADDRSTRLEN
+#define INET6_ADDRSTRLEN 46
+#endif
+#ifndef IPV6_V6ONLY
+#define IPV6_V6ONLY 27
+#endif
+struct in6_addr { uint8_t s6_addr[16]; };
+struct sockaddr_in6 {
+	uint8_t sin6_len;
+	sa_family_t sin6_family;
+	uint16_t sin6_port;
+	uint32_t sin6_flowinfo;
+	struct in6_addr sin6_addr;
+	uint32_t sin6_scope_id;
+};
+struct sockaddr_storage {
+	uint8_t ss_len;
+	sa_family_t ss_family;
+	char __ss_pad[126];
+} __attribute__((aligned(8)));
+
+#ifndef CLOCK_REALTIME
+#define CLOCK_REALTIME 1
+#endif
+#ifndef CLOCK_MONOTONIC
+#define CLOCK_MONOTONIC 4
+#endif
 
 /* Socket descriptors carry SOCKET_FD_MASK (0x40000000) on PS3, which would index far past an
  * fd_set. select() strips it from nfds; strip it here from the bits too. */
@@ -50,6 +88,7 @@ void freeaddrinfo(struct addrinfo *res);
 int getnameinfo(const struct sockaddr *sa, socklen_t salen, char *host, socklen_t hostlen,
                 char *serv, socklen_t servlen, int flags);
 const char *gai_strerror(int err);
+int clock_gettime(clockid_t clk, struct timespec *ts);
 
 #ifdef __cplusplus
 }

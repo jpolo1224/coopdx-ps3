@@ -9,7 +9,7 @@ TARGET		:=	coopnet-test
 BUILD		:=	build
 SOURCES		:=	source gen/src ps3/compat
 DATA		:=
-INCLUDES	:=	ps3/compat ps3 gen/include
+INCLUDES	:=	ps3/compat ps3 gen/include gen/include/juice
 
 TITLE		:=	CoopNet lobby test
 APPID		:=	CNTS00001
