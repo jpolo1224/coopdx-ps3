@@ -18,7 +18,7 @@ This is [sm64coopdx](https://github.com/coop-deluxe/sm64coopdx) v1.5.1, the onli
 - **Mods.** Lua mods run just like they do on PC: game modes, characters, custom levels, sounds and music. Mods a host has turned on are downloaded when you join.
 - **DynOS packs.** Character models and texture packs, including big ones. The game can convert a pack to the PS3's own texture format right on the console, so it loads faster and uses less memory.
 - **Add files from USB.** Plug in a drive and pick what you want from the menu. No file manager or FTP needed.
-- **Built for the hardware.** A renderer written for the PS3's RSX graphics chip, with the SPUs helping out. 60 FPS, with a 30 FPS option.
+- **Built for the hardware.** A renderer written for the PS3's RSX graphics chip, with the SPUs helping out. Up to 60 FPS, with a 30 FPS option.
 - **Made for a controller.** Text chat with the on-screen keyboard, and every setting within reach of the pad.
 - **11 languages,** the new PS3 menus included.
 
