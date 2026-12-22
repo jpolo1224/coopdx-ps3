@@ -1055,14 +1055,65 @@ void smlua_init(void) {
 edit("src/pc/lua/utils/smlua_anim_utils.c",
      ("void smlua_anim_util_set_animation(struct Object *obj, const char *name) {\n", """u32 smlua_anim_memory(void) {
     u32 size = 0;
-    for (struct CustomAnimation *node = sCustomAnimationHead; node; node = node->next) {
-        size += 2 * (node->anim->valuesLength + node->anim->indexLength);
-    }
+    for (struct AnimNumbers *a = sAnimNumbers; a; a = a->next) { size += 2 * a->count; }
     return size;
 }
 
 void smlua_anim_util_set_animation(struct Object *obj, const char *name) {
-"""))
+"""),
+     # Many animations of the big character packs have the same numbers: those share one copy.
+     ("struct CustomAnimation* sCustomAnimationHead = NULL;\n", """struct CustomAnimation* sCustomAnimationHead = NULL;
+
+struct AnimNumbers {
+    u16 *numbers;
+    u32 count, hash;
+    struct AnimNumbers *next;
+};
+static struct AnimNumbers *sAnimNumbers = NULL;
+
+// Takes the array over: returns it, or the same one from before
+static u16 *anim_numbers_share(u16 *numbers, u32 count) {
+    if (!numbers) { return NULL; }
+    u32 hash = count;
+    for (u32 i = 0; i < count; i++) { hash = (hash ^ numbers[i]) * 16777619u; }
+    for (struct AnimNumbers *a = sAnimNumbers; a; a = a->next) {
+        if (a->hash == hash && a->count == count && !memcmp(a->numbers, numbers, count * sizeof(u16))) {
+            if (a->numbers != numbers) { free(numbers); }
+            return a->numbers;
+        }
+    }
+    struct AnimNumbers *a = malloc(sizeof(struct AnimNumbers));
+    if (!a) { return numbers; }
+    *a = (struct AnimNumbers) { numbers, count, hash, sAnimNumbers };
+    sAnimNumbers = a;
+    return numbers;
+}
+"""),
+     ("""        if (node->anim) {
+            if (node->anim->index) {
+                free((void *) node->anim->index);
+            }
+            if (node->anim->values) {
+                free((void *) node->anim->values);
+            }
+        }
+        free(node->anim);
+""", "        free(node->anim);\n"),
+     ("""        node = next;
+    }
+    sCustomAnimationHead = NULL;
+""", """        node = next;
+    }
+    sCustomAnimationHead = NULL;
+    while (sAnimNumbers) {
+        struct AnimNumbers *next = sAnimNumbers->next;
+        free(sAnimNumbers->numbers);
+        free(sAnimNumbers);
+        sAnimNumbers = next;
+    }
+"""),
+     ("    node->anim->values = values;\n    node->anim->index = index;\n",
+      "    node->anim->values = anim_numbers_share(values, valuesLength);\n    node->anim->index = anim_numbers_share(index, indexLength);\n"))
 
 # Leaving a lobby: coopdx forgets the custom characters of its mods without freeing them, and frees only the
 # shell of custom levels. A big lobby left 32 MB behind. It is freed three pictures after the level behind
