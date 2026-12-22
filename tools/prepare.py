@@ -65,6 +65,36 @@ for f in sorted(cn.iterdir()):
         text = edit(text, "    if (sForceRelay) {", "    if (gForceRelay) {", name=f.name)
         text = edit(text, "            LOG_INFO(\"Local candidate : %s\\n\", local);\n",
                     "            gPeerRoute = std::string(local) + \"|\" + remote;\n            LOG_INFO(\"Local candidate : %s\\n\", local);\n", name=f.name)
+        # Say in the log how each link to a player went: kinds of address only, never an address.
+        text = edit(text, "void Peer::Update() {\n", """static void sCount(int* seen, const char* sdp) {
+    seen[strstr(sdp, " host") ? 0 : strstr(sdp, " srflx") ? 1 : strstr(sdp, " relay") ? 2 : 3]++;
+}
+
+void Peer::Report(const char* what) {
+    printf("link %d: %s after %.1f s, state %s, %s first, ours: %d local %d public %d relay%s, theirs: %d local %d public %d relay%s%s\\n",
+           (int)(mId % 1000), what, clock_elapsed() - mStarted, juice_state_to_string(mCurrentState), mControlling ? "us" : "them",
+           mOurs[0], mOurs[1], mOurs[2], mOursDone ? "" : " (not done)",
+           mTheirs[0], mTheirs[1], mTheirs[2], mTheirsDone ? "" : " (not done)", mAnswered ? "" : ", no answer from them");
+}
+
+void Peer::Update() {
+""", name=f.name)
+        text = edit(text, "    mTimeout = clock_elapsed() + PEER_TIMEOUT;\n", "    mTimeout = clock_elapsed() + PEER_TIMEOUT;\n    mStarted = clock_elapsed();\n", name=f.name)
+        text = edit(text, "            mTimeout = now + PEER_TIMEOUT;\n", "            mTimeout = now + PEER_TIMEOUT;\n            Report(\"FAILED, reporting it\");\n", name=f.name)
+        text = edit(text, "    juice_set_remote_description(mAgent, aSdp);\n", "    mAnswered = true;\n    juice_set_remote_description(mAgent, aSdp);\n", name=f.name)
+        text = edit(text, "    juice_add_remote_candidate(mAgent, aSdp);\n", "    sCount(mTheirs, aSdp);\n    juice_add_remote_candidate(mAgent, aSdp);\n", name=f.name)
+        text = edit(text, "    juice_set_remote_gathering_done(mAgent);\n", "    mTheirsDone = true;\n    juice_set_remote_gathering_done(mAgent);\n", name=f.name)
+        text = edit(text, "void Peer::OnCandidate(const char* aSdp) {\n", "void Peer::OnCandidate(const char* aSdp) {\n    sCount(mOurs, aSdp);\n", name=f.name)
+        text = edit(text, "void Peer::OnGatheringDone() {\n", "void Peer::OnGatheringDone() {\n    mOursDone = true;\n", name=f.name)
+        text = edit(text, "    if (mAgent) {\n        LOG_INFO(\"Peer disconnect", "    if (mAgent) {\n        Report(mConnected ? \"closed\" : \"closed, never up\");\n        LOG_INFO(\"Peer disconnect", name=f.name)
+        text = edit(text, "    mCurrentState = aState;\n}\n", "    mCurrentState = aState;\n    if (!wasConnected && mConnected) { Report(\"up\"); }\n    if (aState == JUICE_STATE_FAILED) { Report(\"no way through\"); }\n}\n", name=f.name)
+    if f.name == "peer.hpp":
+        text = edit(text, "        float mTimeout = 0;\n", """        float mTimeout = 0;
+        float mStarted = 0;
+        int mOurs[4] = {}, mTheirs[4] = {};
+        bool mOursDone = false, mTheirsDone = false, mAnswered = false;
+        void Report(const char* what);
+""", name=f.name)
     if f.name == "socket.cpp":
         # getifaddrs here returns the console's one interface; its address comes from netCtl.
         text = edit(text, "            const unsigned char* hw = (unsigned char*)LLADDR(sdl);\n#endif\n",
