@@ -18,6 +18,7 @@ sed -i 's/^  luaM_reallocvector(L, f->lineinfo, f->sizelineinfo, fs->pc, int);$/
 # Whole numbers become text without snprintf
 sed -i 's/len = lua_integer2str(buff, sizeof(buff), ivalue(obj));/len = ps3_integer2str(buff, ivalue(obj));/; s/^#include "lvm.h"$/#include "lvm.h"\n#include "lua_numbers.h"/' "$R/ext/lua/src/lobject.c"
 [ "$(grep -c 'ps3_integer2str\|lua_numbers.h' "$R/ext/lua/src/lobject.c")" = 2 ] || { echo "FAIL lobject.c: numbers"; exit 1; }
+grep -q ps3_integer2str "$R/ext/lua/src/ltablib.c" || bash "$R/tools/lua-fast.sh" "$R/ext/lua/src" "$R/game/ps3" || exit 1
 export O R CCACHE=$(command -v ccache)
 WRAP="-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free" # game/ps3/memory_blocks.c
 if [ "$MODE" != link ]; then

@@ -2,7 +2,7 @@ name: scripts
 # Models and levels must read the same on a PC and on a big-endian CPU.
 on:
   push:
-    paths: ['test/script_order.c', 'test/run-script-order.sh', 'test/mod_sound.c', 'test/run-mod-sound.sh', 'test/compare-sound.py', 'test/memory_blocks_test.c', 'test/run-memory-blocks.sh', 'game/ps3/memory_blocks.c', 'tools/patch-game.py', '.github/workflows/scripts.yml']
+    paths: ['test/script_order.c', 'test/run-script-order.sh', 'test/mod_sound.c', 'test/run-mod-sound.sh', 'test/compare-sound.py', 'test/memory_blocks_test.c', 'test/run-memory-blocks.sh', 'game/ps3/memory_blocks.c', 'test/lua_same*', 'test/run-lua-same.sh', 'tools/lua-fast.sh', 'game/ps3/lua_numbers.h', 'tools/patch-game.py', '.github/workflows/scripts.yml']
   workflow_dispatch:
 jobs:
   order:
@@ -21,6 +21,14 @@ jobs:
           diff pc.txt ppc.txt && echo "same on both"
       - name: Memory
         run: mkdir -p scratch && bash test/run-memory-blocks.sh scratch
+      - name: Lua
+        shell: bash
+        run: |
+          curl -fsSL https://www.lua.org/ftp/lua-5.3.5.tar.gz -o lua.tgz
+          echo "0c2eed3f960446e1a3e4b9a1ca2f3ff893b6ce41942cf54d5dd59ab4b3b058ac  lua.tgz" | sha256sum -c
+          tar xzf lua.tgz
+          bash test/run-lua-same.sh gcc "" lua-5.3.5/src scratch/lua-pc
+          bash test/run-lua-same.sh "powerpc64-linux-gnu-gcc -static" qemu-ppc64 lua-5.3.5/src scratch/lua-ppc
       - name: Sounds from mods
         shell: bash
         run: |
