@@ -1,0 +1,27 @@
+name: textest
+on:
+  push:
+    paths: ['textest/**', 'textest.mk', 'spu/**', 'game/ps3/tex_*', 'tools/build-spu.sh', '.github/workflows/textest.yml']
+  workflow_dispatch:
+jobs:
+  ps3:
+    runs-on: ubuntu-latest
+    container: hldtux/ps3dev:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        run: |
+          command -v python3 || (apt-get update -qq && apt-get install -y -qq python3) | tail -1
+          mkdir -p build-tex
+          { bash tools/build-spu.sh "$PWD" "$PWD/build-tex" && make -f textest.mk pkg; } 2>&1 | tee build.log
+          test -f coopdx-tex-test.pkg
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coopdx-tex-test
+          path: |
+            coopdx-tex-test.pkg
+            coopdx-tex-test.elf
+            build-tex/tex_spu.map
+            build.log

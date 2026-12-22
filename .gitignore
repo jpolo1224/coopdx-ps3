@@ -26,3 +26,4 @@ mac.txt
 sound-*
 *.pcm
 snd/
+build-tex/
