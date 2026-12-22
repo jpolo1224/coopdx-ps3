@@ -10,6 +10,10 @@
 extern "C" {
 #endif
 
+#define PS3_DISK_UNKNOWN UINT64_MAX
+void ps3_ask_free_disk(void); // the answer comes later
+uint64_t ps3_free_disk(void);
+
 enum TexPackState {
     TEX_PACK_NOTHING,  // no pictures worth converting
     TEX_PACK_READY,    // converted
@@ -21,7 +25,7 @@ struct TexPackSize {
     int pictures;
     uint64_t original; // bytes in the pack's files
     uint64_t copy;     // at most, for the converted ones, less what is already there
-    uint64_t room;     // free on the disk
+    uint64_t room;     // free on the disk, or PS3_DISK_UNKNOWN
 };
 
 enum TexPackState tex_pack_state(const char *folder);

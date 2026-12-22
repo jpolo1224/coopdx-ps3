@@ -8,12 +8,10 @@
 #include "tex_packs.h"
 
 uint32_t ps3_free_memory(void);
-uint64_t ps3_free_disk(const char *path);
 
 #define PATH 1024
 #define OPEN_FILES 6
 #define SPARE_MEMORY (24 * 1024 * 1024)
-#define SPARE_DISK (16 * 1024 * 1024)
 
 static uint32_t be32(const uint8_t *p) { return (uint32_t) p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
 static void put16(uint8_t *p, uint32_t v) { p[0] = v >> 8; p[1] = v; }
@@ -184,7 +182,7 @@ void tex_pack_measure(const char *folder, struct TexPackSize *out) {
         if (will && !file_size(copy, &there)) out->copy += size - was + will;
     }
     if (d) closedir(d);
-    out->room = ps3_free_disk(folder);
+    out->room = ps3_free_disk();
     if (!out->pictures && pack_mark(folder, mark, sizeof(mark))) write_note(folder, "nothing", mark);
 }
 
@@ -201,7 +199,7 @@ struct Source {
 struct Picture { struct Source *source; uint32_t at, length; bool sent; };
 
 static struct {
-    bool running, failed, replace;
+    bool running, failed, no_room, replace;
     char folder[PATH];
     char (*names)[256];
     int num_names, next_name;
@@ -227,7 +225,7 @@ static void close_source(struct Source *s, bool keep) {
         copy_name(copy, sC.folder, s->name, s->size);
         if (!keep || !s->ok || rename(part, copy)) {
             unlink(part);
-            if (keep) sC.failed = true;
+            if (keep) sC.failed = sC.no_room = true;
         }
     }
     free(s->all);
@@ -355,7 +353,7 @@ bool tex_pack_step(void) {
         if (p->length) collect(p, slot);
         else close_source(s, true); // the mark behind a file's last picture
         sC.first++;
-        if (sC.failed && ps3_free_disk(sC.folder) < SPARE_DISK) { stop(); return false; }
+        if (sC.no_room) { stop(); return false; } // the disk is full: the rest would fail too
     }
     // hand out more
     while (sC.last - sC.first < (unsigned) sC.slots) {

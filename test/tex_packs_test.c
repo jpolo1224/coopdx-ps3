@@ -10,8 +10,7 @@
 #include "stb/stb_image.h"
 
 uint32_t ps3_free_memory(void) { return 128 << 20; }
-static uint64_t sDisk = 1ull << 40;
-uint64_t ps3_free_disk(const char *p) { (void) p; return sDisk; }
+uint64_t ps3_free_disk(void) { return 1ull << 40; }
 
 // jobs that finish late and out of order, as on the SPUs
 static struct TexJob J[TEX_JOBS]; static uint8_t *In[TEX_JOBS], *Out[TEX_JOBS]; static int Wait[TEX_JOBS];

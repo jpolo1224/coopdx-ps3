@@ -683,6 +683,7 @@ void djui_panel_dynos_show_packs(void) {
 }
 
 void djui_panel_dynos_create(struct DjuiBase* caller) {
+    ps3_ask_free_disk();
     gDjuiInPlayerMenu = true;
 """),
      ("    gDjuiInPlayerMenu = false;\n", "    gDjuiInPlayerMenu = false;\n    sDynosLayout = NULL;\n"),

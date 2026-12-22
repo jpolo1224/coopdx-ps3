@@ -85,7 +85,7 @@ static void on_later(struct DjuiBase *caller) {
 }
 
 static bool ask(struct DjuiBase *caller, int pack, bool on) {
-    char need[32], room[32], message[512];
+    char need[32], room[32], extra[80], message[512];
     sPack = pack;
     sTurnOn = on;
     snprintf(sName, sizeof(sName), "%s", dynos_pack_get_name(pack));
@@ -93,11 +93,12 @@ static bool ask(struct DjuiBase *caller, int pack, bool on) {
     if (!sSize.pictures) return false;
     bool fits = sSize.room > sSize.copy + (32 << 20);
     megabytes(need, sizeof(need), sSize.copy);
-    megabytes(room, sizeof(room), sSize.room);
+    if (sSize.room == PS3_DISK_UNKNOWN) snprintf(extra, sizeof(extra), "up to %s", need);
+    else { megabytes(room, sizeof(room), sSize.room); snprintf(extra, sizeof(extra), "up to %s (%s free)", need, room); }
     struct DjuiThreePanel *panel = djui_panel_menu_create("PREPARE PACK", false);
     struct DjuiBase *body = djui_three_panel_get_body(panel);
-    snprintf(message, sizeof(message), "Prepare \"%s\" for PS3?\n\nIt will load faster and use less memory. This is only needed once.\n\nExtra space needed: up to %s (%s free)%s",
-             sName, need, room, fits ? "" : "\n\n\\#ffa0a0\\There is not enough free space.");
+    snprintf(message, sizeof(message), "Prepare \"%s\" for PS3?\n\nIt will load faster and use less memory. This is only needed once.\n\nExtra space needed: %s%s",
+             sName, extra, fits ? "" : "\n\n\\#ffa0a0\\There is not enough free space.");
     panel->temporary = true; // going back from the progress leads to the packs, not here
     add_text(body, message);
     if (fits) {

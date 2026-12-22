@@ -1,5 +1,6 @@
 // The PS3 side of coopdx's platform layer: window, sound, controller, clock and folders.
 // tools/patch-game.py makes the game use the structs below in place of its SDL ones.
+#include "tex_packs.h"
 #include "tex_packs_menu.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -194,12 +195,33 @@ u32 ps3_free_memory(void) {
     return info.available + (u32) mallinfo().fordblks;
 }
 
-uint64_t ps3_free_disk(const char *path) {
-    (void) path; // everything of ours is on the one disk
+// Free disk space is asked for on a thread of its own: an emulator may add up every installed game to
+// answer, which takes seconds. Everything of ours is on the one disk.
+static volatile u64 sDiskFree = PS3_DISK_UNKNOWN;
+static volatile bool sDiskAsking;
+
+static void ask_disk(void) {
     volatile u64 all = 0, ours = 0;
     lv2syscall3(840, (u64) "/dev_hdd0", (u64) &all, (u64) &ours);
-    return (s32) p1 ? 0 : ours;
+    if (!(s32) p1) sDiskFree = ours;
 }
+
+static void disk_thread(void *arg) {
+    (void) arg;
+    ask_disk();
+    sDiskAsking = false;
+    sysThreadExit(0);
+}
+
+void ps3_ask_free_disk(void) {
+    sys_ppu_thread_t id;
+    if (sDiskAsking) return;
+    sDiskAsking = true;
+    if (sysThreadCreate(&id, disk_thread, NULL, 1500, 0x4000, 0, (char *) "disk space")) sDiskAsking = false;
+}
+
+// The last answer, or PS3_DISK_UNKNOWN
+uint64_t ps3_free_disk(void) { return sDiskFree; }
 
 // Two lines for the player, shown once the menus are up
 static const char *sNotice;
