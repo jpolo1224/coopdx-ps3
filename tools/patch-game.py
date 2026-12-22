@@ -504,6 +504,25 @@ edit("src/pc/utils/miniaudio.c", ("static MA_INLINE void ma_yield(void)\n{\n", "
 # Pictures in packs: a PC unpacks them all when the pack is turned on, which can take more memory than a
 # PS3 has. Here they stay in the file and are unpacked when first drawn.
 edit("data/dynos.cpp.h",
+     # The file's size and its first bytes, enough for a name, five numbers and the start of a picture
+     ("    static BinFile *OpenW(const char *aFilename) {\n", """    static BinFile *OpenHead(const char *aFilename) {
+        FILE *f = f_open_r(aFilename);
+        if (!f) { return NULL; }
+        BinFile *_BinFile = (BinFile *) calloc(1, sizeof(BinFile));
+        _BinFile->mFilename = strdup(aFilename);
+        _BinFile->mReadOnly = true;
+        _BinFile->mCapacity = 512;
+        _BinFile->mData = (u8 *) calloc(512, 1);
+        setvbuf(f, NULL, _IONBF, 0);
+        f_read(_BinFile->mData, 1, 512, f);
+        f_seek(f, 0, SEEK_END);
+        _BinFile->mSize = f_tell(f);
+        f_close(f);
+        return _BinFile;
+    }
+
+    static BinFile *OpenW(const char *aFilename) {
+"""),
      ("    bool mUploaded = false;\n};", """    bool mUploaded = false;
     const char *mFile = NULL; // where the picture is, when it was left in its file
     s32 mFileOffset = 0;
@@ -557,6 +576,48 @@ static bool DynOS_Tex_LeavePixelsInFile(BinFile *aFile, bool aPack, TexData *aDa
 }
 
 DataNode<TexData>* DynOS_Tex_Load(BinFile *aFile, GfxData *aGfxData) {
+"""),
+     # Loading a pack only notes where its pictures are, so the first bytes of each file will do: a big pack has 1 GB of them.
+     ("DataNode<TexData>* DynOS_Tex_LoadFromBinary(const SysPath &aPackFolder,", """static DataNode<TexData>* DynOS_Tex_LoadHead(const SysPath &aFilename) {
+    BinFile *_File = BinFile::OpenHead(aFilename.c_str());
+    if (!_File) { return NULL; }
+    DataNode<TexData>* _TexNode = New<DataNode<TexData>>();
+    _TexNode->mData = New<TexData>();
+    TexData *_Data = _TexNode->mData;
+    u8 _Type = _File->Read<u8>();
+    bool _Ok = false;
+    if (_Type == DATA_TYPE_TEXTURE || _Type == DATA_TYPE_TEXTURE_RAW) { _TexNode->mName.Read(_File); }
+    if (_Type == DATA_TYPE_TEXTURE) {
+        _Ok = DynOS_Tex_LeaveInFile(_File, true, _Data);
+    } else if (_Type == DATA_TYPE_TEXTURE_RAW) {
+        _Data->mRawFormat = _File->Read<s32>();
+        _Data->mRawSize   = _File->Read<s32>();
+        _Data->mRawWidth  = _File->Read<s32>();
+        _Data->mRawHeight = _File->Read<s32>();
+        _Ok = DynOS_Tex_LeavePixelsInFile(_File, true, _Data);
+    }
+    BinFile::Close(_File);
+    if (_Ok) { return _TexNode; }
+    Delete<TexData>(_TexNode->mData);
+    Delete<DataNode<TexData>>(_TexNode);
+    return NULL;
+}
+
+DataNode<TexData>* DynOS_Tex_LoadFromBinary(const SysPath &aPackFolder,"""),
+     ("    // Load data from binary file\n    DataNode<TexData>* _TexNode = NULL;\n    BinFile *_File = NULL;\n    if (is_mod_fs_file(aFilename.c_str())) {\n",
+      """    if (aAddToPack && !is_mod_fs_file(aFilename.c_str())) {
+        DataNode<TexData>* _Head = DynOS_Tex_LoadHead(aFilename);
+        if (_Head) {
+            if (!_Pack) { _Pack = DynOS_Pack_Add(aPackFolder); }
+            DynOS_Pack_AddTex(_Pack, _Head);
+            return _Head;
+        }
+    }
+
+    // Load data from binary file
+    DataNode<TexData>* _TexNode = NULL;
+    BinFile *_File = NULL;
+    if (is_mod_fs_file(aFilename.c_str())) {
 """),
      # A folder of PNGs: DynOS would write every picture as plain pixels, five times the size. A pack keeps its PNGs.
      ("_TexData, (_OverrideName != NULL));", "_TexData, _OverrideName != NULL && aAllowCustomTextures);"),
@@ -1508,3 +1569,6 @@ for name in sorted(f[:-4] for f in os.listdir(os.path.join(root, "lang")) if f.e
 
 done.touch()
 print("patch-game: ok")
+
+# This stands there while packs are checked and loaded too, at every start
+edit("data/dynos_gfx_init.cpp", ('"Generating DynOS Pack:\\n', '"Preparing DynOS Pack:\\n'))
