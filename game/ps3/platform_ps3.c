@@ -240,6 +240,7 @@ void ps3_notice(const char *message) { sNotice = message; }
 // Logs memory when it has dropped by 4 MB or more since the last line
 // Everything in MB: free in the system, free inside our heap (in pieces), and who holds the rest
 void ps3_log_memory(const char *when) {
+    extern void ps3_memory_blocks(size_t *big, size_t *pages);
     extern int smlua_memory(bool clear);
     extern u32 smlua_anim_memory(void);
     extern void smlua_audio_memory(u32 *files, u32 *open);
@@ -248,14 +249,11 @@ void ps3_log_memory(const char *when) {
     struct mallinfo heap = mallinfo();
     u32 files, open;
     smlua_audio_memory(&files, &open);
-    printf("memory, %s: %.1f free + %.1f in pieces, heap uses %.1f: Lua %.1f, animations %.1f, sounds %.1f and %u open\n", when,
-           info.available / 1048576.f, (u32) heap.fordblks / 1048576.f, (u32) heap.uordblks / 1048576.f,
+    size_t big, pages;
+    ps3_memory_blocks(&big, &pages);
+    printf("memory, %s: %.1f free + %.1f in pieces, heap uses %.1f, big blocks %.1f, Lua pages %.1f: Lua %.1f, animations %.1f, sounds %.1f and %u open\n", when,
+           info.available / 1048576.f, (u32) heap.fordblks / 1048576.f, (u32) heap.uordblks / 1048576.f, big / 1048576.f, pages / 1048576.f,
            smlua_memory(false) / 1024.f, smlua_anim_memory() / 1048576.f, files / 1048576.f, open);
-#ifdef MEMTRACK
-    extern void memtrack_report(int grew);
-    static bool remembered;
-    if (strcmp(when, "now")) { memtrack_report(0); remembered = true; } else if (remembered) { memtrack_report(1); }
-#endif
 }
 
 // Lua only clears up on its own when it has grown enough. When memory is short, that is too late.
@@ -271,10 +269,6 @@ static void spare_memory(u32 available) {
 static void log_memory(void) {
     static u32 frame, lowest = 0xffffffff;
     if (frame++ % 60) return;
-#ifdef MEMTRACK
-    extern void memtrack_start(void);
-    memtrack_start();
-#endif
     u32 now = ps3_free_memory();
     spare_memory(now);
     if (frame % 3600 == 61) ps3_log_memory("now");

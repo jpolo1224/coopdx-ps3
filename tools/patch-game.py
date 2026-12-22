@@ -1010,7 +1010,12 @@ static int smlua_load_script_now(struct Mod* mod, struct ModFile* file, u16 remo
      # While a script loads, Lua clears away what is no longer used much sooner: a character pack with 500
      # animations then needs 49 MB instead of 133 MB, in the same time.
      ("    rc = smlua_pcall(L, 0, 1, 0);\n    if (rc != LUA_OK) {\n        LOG_LUA(\"Failed to execute lua script '%s'.\", file->cachedPath);\n    }\n", "    start = clock_elapsed_f64();\n    rc = smlua_pcall(L, 0, 1, 0);\n    f64 running = clock_elapsed_f64() - start;\n    gLoadTime[3] += running;\n    if (reading + running > .3) { printf(\"load: %.1f s to read, %.1f s to run %s/%s\\n\", reading, running, mod->relativePath, file->relativePath); }\n    if (rc != LUA_OK) {\n        LOG_LUA(\"Failed to execute lua script '%s'.\", file->cachedPath);\n        if (rc == LUA_ERRMEM) { printf(\"mods: no memory left for this script, %u MB free\\n\", ps3_free_memory() >> 20); }\n    }\n"),
-     ("void smlua_init(void) {\n", """static void smlua_loading_hook(UNUSED lua_State *L, UNUSED lua_Debug *ar) { network_still_loading(); }
+     ("void smlua_init(void) {\n", """static int smlua_panic(lua_State *L) {
+    printf("PANIC: unprotected error in call to Lua API (%s)\\n", lua_tostring(L, -1));
+    return 0;
+}
+
+static void smlua_loading_hook(UNUSED lua_State *L, UNUSED lua_Debug *ar) { network_still_loading(); }
 
 int smlua_load_script(struct Mod* mod, struct ModFile* file, u16 remoteIndex, bool isModInit) {
     lua_State* L = gLuaState;
@@ -1036,7 +1041,7 @@ int smlua_memory(bool clear) {
 
 void smlua_init(void) {
 """),
-     ("    gLuaState = luaL_newstate();\n", "    extern void ps3_log_memory(const char *when);\n    ps3_log_memory(\"before mods\");\n    gLuaState = luaL_newstate();\n"),
+     ("    gLuaState = luaL_newstate();\n", "    extern void ps3_log_memory(const char *when);\n    ps3_log_memory(\"before mods\");\n    extern void *ps3_lua_alloc(void *unused, void *p, size_t was, size_t n);\n    gLuaState = lua_newstate(ps3_lua_alloc, NULL);\n    if (gLuaState) { lua_atpanic(gLuaState, smlua_panic); }\n"),
      ("    smlua_call_event_hooks(HOOK_ON_MODS_LOADED);\n", """    smlua_call_event_hooks(HOOK_ON_MODS_LOADED);
     extern void ps3_notice(const char *message);
     extern void ps3_log_memory(const char *when);

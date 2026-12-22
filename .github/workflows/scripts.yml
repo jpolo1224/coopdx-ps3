@@ -2,7 +2,7 @@ name: scripts
 # Models and levels must read the same on a PC and on a big-endian CPU.
 on:
   push:
-    paths: ['test/script_order.c', 'test/run-script-order.sh', 'test/mod_sound.c', 'test/run-mod-sound.sh', 'test/compare-sound.py', 'tools/patch-game.py', '.github/workflows/scripts.yml']
+    paths: ['test/script_order.c', 'test/run-script-order.sh', 'test/mod_sound.c', 'test/run-mod-sound.sh', 'test/compare-sound.py', 'test/memory_blocks_test.c', 'test/run-memory-blocks.sh', 'game/ps3/memory_blocks.c', 'tools/patch-game.py', '.github/workflows/scripts.yml']
   workflow_dispatch:
 jobs:
   order:
@@ -19,6 +19,8 @@ jobs:
           bash test/run-script-order.sh "powerpc64-linux-gnu-gcc -static" ppc qemu-ppc64
           wc -l pc.txt ppc.txt; test "$(wc -l < pc.txt)" -gt 100
           diff pc.txt ppc.txt && echo "same on both"
+      - name: Memory
+        run: mkdir -p scratch && bash test/run-memory-blocks.sh scratch
       - name: Sounds from mods
         shell: bash
         run: |
