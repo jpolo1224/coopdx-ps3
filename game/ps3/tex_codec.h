@@ -46,6 +46,7 @@ struct TexCodec {
     int from_width, from_height; // the picture's own size; width and height are the stretched one
     int width, height, depth, type, channels, bpp, row_bytes, y, row_have, skip;
     uint32_t out, used, adler_a, adler_b;
+    uint32_t time_rows, time_blocks; // in TC_CLOCK() units: all of tc_row(), and what the levels take of it
     int num_levels; // counting the ones left out
     struct TexCodecLevel level[TC_LEVELS + 2];
     uint8_t *row, *prev;
@@ -72,104 +73,177 @@ static inline void tc_unpack_565(int v, int *c) {
     c[0] = r << 3 | r >> 2; c[1] = g << 2 | g >> 4; c[2] = b << 3 | b >> 2;
 }
 
+// Four pixels at a time, in a way every compiler here understands; the SPU has nothing smaller anyway.
+typedef float tc_f4 __attribute__((vector_size(16)));
+typedef int32_t tc_i4 __attribute__((vector_size(16)));
+typedef uint32_t tc_u4 __attribute__((vector_size(16)));
+typedef uint8_t tc_b16 __attribute__((vector_size(16)));
+#define TC_ALL(v) ((tc_f4) { (v), (v), (v), (v) })
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#define TC_CHANNEL(v, k) ((v) >> (24 - 8 * (k)) & 255) // of pixels read as whole words
+#else
+#define TC_CHANNEL(v, k) ((v) >> (8 * (k)) & 255)
+#endif
+#ifdef __SPU__
+#include <spu_intrinsics.h>
+#define TC_FLOAT(v) ((tc_f4) spu_convtf((vec_uint4) (v), 0))
+#else
+#define TC_FLOAT(v) __builtin_convertvector((tc_i4) (v), tc_f4)
+#endif
+
+#ifdef __clang__
+#define TC_EVEN(a, b) __builtin_shufflevector(a, b, 0, 2, 4, 6)
+#define TC_ODD(a, b) __builtin_shufflevector(a, b, 1, 3, 5, 7)
+#else
+#define TC_EVEN(a, b) __builtin_shuffle(a, b, (tc_u4) { 0, 2, 4, 6 })
+#define TC_ODD(a, b) __builtin_shuffle(a, b, (tc_u4) { 1, 3, 5, 7 })
+#endif
+
+struct TcBlock {
+    tc_f4 c[4][4];  // [channel][row]
+    tc_i4 seen[4];  // all ones where the pixel is not fully clear
+    int px[16][4];
+};
+
+#ifndef TC_CLOCK
+#define TC_CLOCK() 0 // the SPU program and its test time the parts with it
+#endif
+
+static inline tc_f4 tc_pick(tc_i4 mask, tc_f4 yes, tc_f4 no) { return (tc_f4) ((mask & (tc_i4) yes) | (~mask & (tc_i4) no)); }
+static inline float tc_sum(tc_f4 v) { return v[0] + v[1] + v[2] + v[3]; }
+
 // picks the nearest of the four colours for every pixel; returns the error
-static int tc_match(const int px[16][4], int c0, int c1, uint32_t *indices) {
-    int p[4][3], error = 0;
-    uint32_t bits = 0;
+static float tc_match(const struct TcBlock *k, int c0, int c1, tc_i4 which[4]) {
+    int p[4][3];
     tc_unpack_565(c0, p[0]); tc_unpack_565(c1, p[1]);
-    for (int k = 0; k < 3; k++) {
-        p[2][k] = (2 * p[0][k] + p[1][k]) / 3;
-        p[3][k] = (p[0][k] + 2 * p[1][k]) / 3;
+    for (int i = 0; i < 3; i++) {
+        p[2][i] = (2 * p[0][i] + p[1][i]) / 3;
+        p[3][i] = (p[0][i] + 2 * p[1][i]) / 3;
     }
-    for (int i = 0; i < 16; i++) {
-        int best = 0x7FFFFFFF, which = 0;
-        for (int j = 0; j < 4; j++) {
-            int r = px[i][0] - p[j][0], g = px[i][1] - p[j][1], b = px[i][2] - p[j][2];
-            int e = r * r * 3 + g * g * 6 + b * b;
-            if (e < best) { best = e; which = j; }
+    tc_f4 best[4], error = TC_ALL(0.0f);
+    for (int j = 0; j < 4; j++) {
+        tc_f4 r = TC_ALL((float) p[j][0]), g = TC_ALL((float) p[j][1]), b = TC_ALL((float) p[j][2]);
+        tc_i4 at = { j, j, j, j };
+        for (int y = 0; y < 4; y++) {
+            tc_f4 dr = k->c[0][y] - r, dg = k->c[1][y] - g, db = k->c[2][y] - b;
+            tc_f4 e = dr * dr * TC_ALL(3.0f) + dg * dg * TC_ALL(6.0f) + db * db;
+            if (!j) { best[y] = e; which[y] = at; continue; }
+            tc_i4 nearer = (tc_i4) (e < best[y]);
+            best[y] = tc_pick(nearer, e, best[y]);
+            which[y] = (nearer & at) | (~nearer & which[y]);
         }
-        if (px[i][3]) error += best; // nobody sees the colour of a clear pixel
-        bits |= (uint32_t) which << (i * 2);
     }
-    *indices = bits;
-    return error;
+    for (int y = 0; y < 4; y++) error += (tc_f4) ((tc_i4) best[y] & k->seen[y]); // nobody sees the colour of a clear pixel
+    return tc_sum(error);
 }
 
 static inline int tc_clamp(float v) { int i = (int) (v + 0.5f); return v < 0 ? 0 : i > 255 ? 255 : i; }
 
 // the two end colours that suit the chosen indices best (least squares)
-static int tc_refit(const int px[16][4], uint32_t indices, int *c0, int *c1) {
-    static const float weight[4] = { 1.0f, 0.0f, 2.0f / 3.0f, 1.0f / 3.0f };
-    float aa = 0, ab = 0, bb = 0, x[3] = { 0 }, y[3] = { 0 };
-    for (int i = 0; i < 16; i++) {
-        if (!px[i][3]) continue;
-        float a = weight[indices >> (i * 2) & 3], b = 1.0f - a;
-        aa += a * a; ab += a * b; bb += b * b;
-        for (int k = 0; k < 3; k++) { x[k] += a * px[i][k]; y[k] += b * px[i][k]; }
+static int tc_refit(const struct TcBlock *k, const tc_i4 which[4], int *c0, int *c1) {
+    tc_f4 vaa = TC_ALL(0.0f), vab = vaa, vbb = vaa, vx[3] = { vaa, vaa, vaa }, vy[3] = { vaa, vaa, vaa };
+    for (int y = 0; y < 4; y++) {
+        // index 0, 1, 2, 3 is 3, 0, 2, 1 thirds of the first colour
+        tc_i4 w = which[y], one = { 1, 1, 1, 1 }, two = one + one;
+        tc_i4 thirds = ((tc_i4) (w == one - one) & (one + two)) | ((tc_i4) (w == two) & two) | ((tc_i4) (w == one + two) & one);
+        tc_f4 a = TC_FLOAT(thirds) * TC_ALL(1.0f / 3.0f), b = TC_ALL(1.0f) - a;
+        a = (tc_f4) ((tc_i4) a & k->seen[y]); b = (tc_f4) ((tc_i4) b & k->seen[y]);
+        vaa += a * a; vab += a * b; vbb += b * b;
+        for (int i = 0; i < 3; i++) { vx[i] += a * k->c[i][y]; vy[i] += b * k->c[i][y]; }
     }
-    float det = aa * bb - ab * ab;
+    float aa = tc_sum(vaa), ab = tc_sum(vab), bb = tc_sum(vbb), det = aa * bb - ab * ab;
     if (det < 0.01f) return 0;
     det = 1.0f / det;
     int e0[3], e1[3];
-    for (int k = 0; k < 3; k++) {
-        e0[k] = tc_clamp((x[k] * bb - y[k] * ab) * det);
-        e1[k] = tc_clamp((y[k] * aa - x[k] * ab) * det);
+    for (int i = 0; i < 3; i++) {
+        float x = tc_sum(vx[i]), y = tc_sum(vy[i]);
+        e0[i] = tc_clamp((x * bb - y * ab) * det);
+        e1[i] = tc_clamp((y * aa - x * ab) * det);
     }
     *c0 = tc_565(e0); *c1 = tc_565(e1);
     return 1;
 }
 
-static void tc_color_block(const int px[16][4], uint8_t *out) {
-    int lo[3] = { 255, 255, 255 }, hi[3] = { 0, 0, 0 }, mean[3] = { 0 }, n = 0;
-    for (int i = 0; i < 16; i++) {
-        if (!px[i][3]) continue;
-        n++;
-        for (int k = 0; k < 3; k++) {
-            int v = px[i][k];
-            mean[k] += v;
-            if (v < lo[k]) lo[k] = v;
-            if (v > hi[k]) hi[k] = v;
+static void tc_color_block(const struct TcBlock *k, uint8_t *out) {
+    tc_f4 lo[3], hi[3], total[3], count = TC_ALL(0.0f);
+    for (int i = 0; i < 3; i++) { lo[i] = TC_ALL(255.0f); hi[i] = total[i] = TC_ALL(0.0f); }
+    for (int y = 0; y < 4; y++) {
+        tc_i4 seen = k->seen[y];
+        count += (tc_f4) ((tc_i4) TC_ALL(1.0f) & seen);
+        for (int i = 0; i < 3; i++) {
+            tc_f4 v = k->c[i][y];
+            total[i] += (tc_f4) ((tc_i4) v & seen);
+            lo[i] = tc_pick(seen & (tc_i4) (v < lo[i]), v, lo[i]);
+            hi[i] = tc_pick(seen & (tc_i4) (v > hi[i]), v, hi[i]);
         }
     }
     int c0 = 0, c1 = 0;
     uint32_t indices = 0;
-    if (n) {
-        float cov[6] = { 0 }, axis[3], m[3];
-        for (int k = 0; k < 3; k++) { m[k] = (float) mean[k] / n; axis[k] = (float) (hi[k] - lo[k]); }
-        for (int i = 0; i < 16; i++) {
-            if (!px[i][3]) continue;
-            float r = px[i][0] - m[0], g = px[i][1] - m[1], b = px[i][2] - m[2];
-            cov[0] += r * r; cov[1] += r * g; cov[2] += r * b; cov[3] += g * g; cov[4] += g * b; cov[5] += b * b;
+    float n = tc_sum(count);
+    if (n > 0) {
+        float axis[3];
+        tc_f4 mean[3];
+        for (int i = 0; i < 3; i++) {
+            float l = lo[i][0], h = hi[i][0];
+            for (int j = 1; j < 4; j++) { if (lo[i][j] < l) l = lo[i][j]; if (hi[i][j] > h) h = hi[i][j]; }
+            axis[i] = h - l;
+            float m = tc_sum(total[i]) / n;
+            mean[i] = TC_ALL(m);
         }
-        // start on the side of the box the colours really follow
-        if (cov[1] < 0 && cov[0] >= cov[3]) axis[1] = -axis[1];
-        else if (cov[1] < 0) axis[0] = -axis[0];
-        if ((cov[3] >= cov[0] ? cov[4] * axis[1] : cov[2] * axis[0]) < 0) axis[2] = -axis[2];
-        for (int step = 0; step < 4; step++) {
-            float a = axis[0] * cov[0] + axis[1] * cov[1] + axis[2] * cov[2];
-            float b = axis[0] * cov[1] + axis[1] * cov[3] + axis[2] * cov[4];
-            float c = axis[0] * cov[2] + axis[1] * cov[4] + axis[2] * cov[5];
-            float s = (a < 0 ? -a : a) + (b < 0 ? -b : b) + (c < 0 ? -c : c);
-            if (s < 1e-3f) break;
-            s = 1.0f / s;
-            axis[0] = a * s; axis[1] = b * s; axis[2] = c * s;
-        }
-        float least = 1e30f, most = -1e30f;
         int first = 0, last = 0;
-        for (int i = 0; i < 16; i++) {
-            if (!px[i][3]) continue;
-            float d = px[i][0] * axis[0] + px[i][1] * axis[1] + px[i][2] * axis[2];
-            if (d < least) { least = d; first = i; }
-            if (d > most) { most = d; last = i; }
+        if (axis[0] + axis[1] + axis[2] > 0) {
+            tc_f4 v[6];
+            for (int i = 0; i < 6; i++) v[i] = TC_ALL(0.0f);
+            for (int y = 0; y < 4; y++) {
+                tc_f4 r = (tc_f4) ((tc_i4) (k->c[0][y] - mean[0]) & k->seen[y]);
+                tc_f4 g = (tc_f4) ((tc_i4) (k->c[1][y] - mean[1]) & k->seen[y]);
+                tc_f4 b = (tc_f4) ((tc_i4) (k->c[2][y] - mean[2]) & k->seen[y]);
+                v[0] += r * r; v[1] += r * g; v[2] += r * b; v[3] += g * g; v[4] += g * b; v[5] += b * b;
+            }
+            float cov[6];
+            for (int i = 0; i < 6; i++) cov[i] = tc_sum(v[i]);
+            // start on the side of the box the colours really follow
+            if (cov[1] < 0 && cov[0] >= cov[3]) axis[1] = -axis[1];
+            else if (cov[1] < 0) axis[0] = -axis[0];
+            if ((cov[3] >= cov[0] ? cov[4] * axis[1] : cov[2] * axis[0]) < 0) axis[2] = -axis[2];
+            for (int step = 0; step < 4; step++) {
+                float a = axis[0] * cov[0] + axis[1] * cov[1] + axis[2] * cov[2];
+                float b = axis[0] * cov[1] + axis[1] * cov[3] + axis[2] * cov[4];
+                float c = axis[0] * cov[2] + axis[1] * cov[4] + axis[2] * cov[5];
+                float s = (a < 0 ? -a : a) + (b < 0 ? -b : b) + (c < 0 ? -c : c);
+                if (s < 1e-3f) break;
+                s = 1.0f / s;
+                axis[0] = a * s; axis[1] = b * s; axis[2] = c * s;
+            }
+            float least = 1e30f, most = -1e30f;
+            for (int y = 0; y < 4; y++) {
+                tc_f4 d = k->c[0][y] * TC_ALL(axis[0]) + k->c[1][y] * TC_ALL(axis[1]) + k->c[2][y] * TC_ALL(axis[2]);
+                for (int x = 0; x < 4; x++) {
+                    if (!k->seen[y][x]) continue;
+                    if (d[x] < least) { least = d[x]; first = y * 4 + x; }
+                    if (d[x] > most) { most = d[x]; last = y * 4 + x; }
+                }
+            }
+        } else {
+            while (!k->px[first][3]) first++; // one colour all over
+            last = first;
         }
-        c0 = tc_565(px[last]); c1 = tc_565(px[first]);
-        int error = tc_match(px, c0, c1, &indices);
-        for (int step = 0; step < 2 && error; step++) {
-            int a, b; uint32_t with;
-            if (!tc_refit(px, indices, &a, &b)) break;
-            int e = tc_match(px, a, b, &with);
-            if (e >= error) break;
-            error = e; c0 = a; c1 = b; indices = with;
+        c0 = tc_565(k->px[last]); c1 = tc_565(k->px[first]);
+        if (c0 != c1) {
+            tc_i4 which[4], with[4];
+            float error = tc_match(k, c0, c1, which);
+            for (int step = 0; step < 2 && error > 0; step++) {
+                int a, b;
+                if (!tc_refit(k, which, &a, &b)) break;
+                float e = tc_match(k, a, b, with);
+                if (e >= error) break;
+                error = e; c0 = a; c1 = b;
+                for (int y = 0; y < 4; y++) which[y] = with[y];
+            }
+            for (int y = 0; y < 4; y++) {
+                tc_i4 w = which[y];
+                indices |= (uint32_t) (w[0] | w[1] << 2 | w[2] << 4 | w[3] << 6) << (y * 8);
+            }
         }
     }
     // The first colour is always the larger, so that the block means the same with and without alpha
@@ -231,13 +305,27 @@ static inline uint8_t *tc_level_row(struct TexCodec *c, int l) {
 static inline void tc_level_added(struct TexCodec *c, int l) {
     struct TexCodecLevel *v = &c->level[l];
     v->have++; v->done++;
-    if (v->have == 4 || v->done == v->h) tc_level_rows(c, l);
+    if (v->have != 4) return;
+    uint32_t began = l ? 0 : TC_CLOCK(); // the smaller ones run inside the first
+    tc_level_rows(c, l);
+    if (!l) c->time_blocks += TC_CLOCK() - began;
 }
 
 // Two rows make one row of the next copy. Colours count by how solid they are, so that the hidden
 // colour of clear pixels does not bleed into edges.
 static void tc_halve(const uint8_t *a, const uint8_t *b, int w, uint8_t *to) {
-    for (int x = 0; x < w; x += 2, a += 8, b += 8, to += 4) {
+    int x = 0;
+    for (; x + 8 <= w; x += 8, a += 32, b += 32, to += 16) {
+        const tc_u4 *p = (const tc_u4 *) a, *q = (const tc_u4 *) b;
+        const tc_u4 low = { 0xFF00FF, 0xFF00FF, 0xFF00FF, 0xFF00FF }, half = { 0x20002, 0x20002, 0x20002, 0x20002 };
+        tc_u4 every = p[0] & p[1] & q[0] & q[1];
+        if (TC_CHANNEL(every[0] & every[1] & every[2] & every[3], 3) != 255) break;
+        tc_u4 l0 = (p[0] & low) + (q[0] & low), l1 = (p[1] & low) + (q[1] & low);
+        tc_u4 h0 = (p[0] >> 8 & low) + (q[0] >> 8 & low), h1 = (p[1] >> 8 & low) + (q[1] >> 8 & low);
+        tc_u4 l = TC_EVEN(l0, l1) + TC_ODD(l0, l1) + half, h = TC_EVEN(h0, h1) + TC_ODD(h0, h1) + half;
+        *(tc_u4 *) to = (l >> 2 & low) | (h >> 2 & low) << 8;
+    }
+    for (; x < w; x += 2, a += 8, b += 8, to += 4) {
         int a0 = a[3], a1 = a[7], a2 = b[3], a3 = b[7], sum = a0 + a1 + a2 + a3;
         if (sum == 1020 || sum == 0) {
             for (int k = 0; k < 3; k++) to[k] = (a[k] + a[k + 4] + b[k] + b[k + 4] + 2) >> 2;
@@ -254,17 +342,27 @@ static void tc_level_rows(struct TexCodec *c, int l) {
     if (kept >= 0) {
         int n = v->w / 4, block_row = (v->done - 1) / 4;
         for (int bx = 0; bx < n; bx++) {
-            int px[16][4];
+            struct TcBlock k;
+            tc_u4 same = { ~0u, ~0u, ~0u, ~0u };
+            uint8_t *out = c->blocks + bx * 16;
             for (int y = 0; y < 4; y++) {
-                const uint8_t *p = v->rows + y * v->w * 4 + bx * 16;
-                for (int x = 0; x < 4; x++, p += 4) {
-                    int *q = px[y * 4 + x];
-                    q[0] = p[0]; q[1] = p[1]; q[2] = p[2]; q[3] = p[3];
-                    if (p[3] != 255) c->info.alpha = 1;
+                tc_u4 p = *(const tc_u4 *) (v->rows + y * v->w * 4 + bx * 16), a = TC_CHANNEL(p, 3), none = a - a;
+                same &= a;
+                k.seen[y] = (tc_i4) (a != none);
+                for (int i = 0; i < 4; i++) {
+                    tc_u4 q = TC_CHANNEL(p, i);
+                    k.c[i][y] = TC_FLOAT(q);
+                    for (int x = 0; x < 4; x++) k.px[y * 4 + x][i] = q[x];
                 }
             }
-            tc_alpha_block(px, c->blocks + bx * 16);
-            tc_color_block(px, c->blocks + bx * 16 + 8);
+            if ((same[0] & same[1] & same[2] & same[3]) == 255) {
+                out[0] = out[1] = 255; // solid
+                memset(out + 2, 0, 6);
+            } else {
+                c->info.alpha = 1;
+                tc_alpha_block(k.px, out);
+            }
+            tc_color_block(&k, out + 8);
         }
         c->write(c->user, c->info.offset[kept] + block_row * n * 16, c->blocks, n * 16);
     }
@@ -402,6 +500,22 @@ static void tc_stretch(struct TexCodec *c, int y) {
     }
 }
 
+// The Paeth filter for pixels of 3 or 4 bytes, a pixel at a time
+static void tc_paeth_row(uint8_t *r, const uint8_t *p, int n, int b) {
+    tc_i4 left = { 0, 0, 0, 0 }, corner = left, byte = { 255, 255, 255, 255 };
+    for (int i = 0; i < n; i += b) {
+        tc_i4 up = { p[i], p[i + 1], p[i + 2], p[i + b - 1] }, raw = { r[i], r[i + 1], r[i + 2], r[i + b - 1] };
+        tc_i4 x = up - corner, y = left - corner, z = x + y, sx = x >> 31, sy = y >> 31, sz = z >> 31;
+        x = (x ^ sx) - sx; y = (y ^ sy) - sy; z = (z ^ sz) - sz;
+        tc_i4 not_left = (tc_i4) (x > y) | (tc_i4) (x > z), not_up = (tc_i4) (y > z);
+        tc_i4 from = (left & ~not_left) | (not_left & ((up & ~not_up) | (corner & not_up)));
+        left = (raw + from) & byte;
+        corner = up;
+        r[i] = left[0]; r[i + 1] = left[1]; r[i + 2] = left[2];
+        if (b == 4) r[i + 3] = left[3];
+    }
+}
+
 static void tc_row(struct TexCodec *c) {
     uint8_t *r = c->row + 1, *p = c->prev + 1;
     int n = c->row_bytes, b = c->bpp, i;
@@ -412,7 +526,8 @@ static void tc_row(struct TexCodec *c) {
         case 3: for (i = 0; i < b; i++) r[i] += p[i] >> 1;
                 for (; i < n; i++) r[i] += (r[i - b] + p[i]) >> 1;
                 break;
-        case 4: for (i = 0; i < b; i++) r[i] += p[i];
+        case 4: if (b == 3 || b == 4) { tc_paeth_row(r, p, n, b); break; }
+                for (i = 0; i < b; i++) r[i] += p[i];
                 for (; i < n; i++) r[i] += tc_paeth(r[i - b], p[i], p[i - b]);
                 break;
         default: c->status = TC_DAMAGED; return;
@@ -453,7 +568,12 @@ static void tc_flush(struct TexCodec *c) {
         c->adler_a = a; c->adler_b = b;
         c->used += n;
         c->row_have += n;
-        if (c->row_have == c->row_bytes + 1) { c->row_have = 0; tc_row(c); }
+        if (c->row_have == c->row_bytes + 1) {
+            uint32_t began = TC_CLOCK();
+            c->row_have = 0;
+            tc_row(c);
+            c->time_rows += TC_CLOCK() - began;
+        }
     }
 }
 
@@ -569,6 +689,7 @@ static int tc_convert(struct TexCodec *c) {
     memset(&c->info, 0, sizeof(c->info));
     c->in_pos = c->in_len = c->chunk_left = c->status = c->idat = c->ended = c->nbits = 0;
     c->y = c->row_have = 0;
+    c->time_rows = c->time_blocks = 0;
     c->bits = c->out = c->used = c->adler_b = 0;
     c->adler_a = 1;
     c->row = c->row_mem[0]; c->prev = c->row_mem[1];

@@ -12,7 +12,7 @@ struct TexJob {
     uint64_t from, to;            // addresses, both on a 128-byte line
     uint32_t size, result;        // of the PNG; what tc_convert() said
     struct TexCodecInfo info;
-    uint32_t ticks;               // time it took the SPU, in 1/79800000 s
+    uint32_t ticks, rows, blocks; // time it took the SPU, in 1/79800000 s; of that in rows, of that in blocks
     volatile uint32_t done __attribute__((aligned(128))); // on its own line: the SPU writes it last
 } __attribute__((aligned(128)));
 

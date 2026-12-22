@@ -2,6 +2,7 @@
 #include <spu_intrinsics.h>
 #include <spu_mfcio.h>
 #include <sys/spu_thread.h>
+#define TC_CLOCK() (0 - spu_read_decrementer())
 #include "../game/ps3/tex_jobs.h"
 
 #define TAG 3
@@ -40,6 +41,7 @@ int main(uint64_t address, uint64_t b, uint64_t d, uint64_t e) {
         job.result = tc_convert(&c);
         job.ticks = 0xFFFFFFFF - spu_read_decrementer();
         job.info = c.info;
+        job.rows = c.time_rows; job.blocks = c.time_blocks;
         mfc_put(&job, address, 128, TAG, 0, 0);
         job.done = 1;
         mfc_putb(&job.done, address + __builtin_offsetof(struct TexJob, done), 128, TAG, 0, 0); // after the rest

@@ -13,7 +13,7 @@ SYS_PROCESS_PARAM(1001, 0x100000);
 static double now(void) { u64 s, n; sysGetCurrentTime(&s, &n); return s + n / 1e9; }
 static struct { char tag; int w, h; double began; } sJob[TEX_JOBS];
 static int sJobsAtOnce, sConverted, sLeft, sBad, sChecked;
-static double sReading, sWaiting, sSpu, sPpu, sPpuSame, sIn, sOut, sWorst;
+static double sReading, sWaiting, sSpu, sPpu, sPpuSame, sIn, sOut, sWorst, sRows, sBlocks;
 static uint8_t *sCheck;
 
 // Bytes may differ by rounding; how far the end colours are apart says whether the picture is the same
@@ -38,7 +38,7 @@ static void collect(int i) {
     sJob[i].tag = 0;
     const struct TexJob *j = tex_jobs_result(i);
     double took = j->ticks / 79800000.0;
-    sSpu += took;
+    sSpu += took; sRows += j->rows / 79800000.0; sBlocks += j->blocks / 79800000.0;
     if (took > sWorst) sWorst = took;
     if (j->result == TC_UNSUPPORTED) { sLeft++; return; }
     if (j->result != TC_OK) { sBad++; printf("textest: FAIL a picture of %u bytes, result %u\n", j->size, j->result); return; }
@@ -120,6 +120,7 @@ int main(void) {
     tex_jobs_stop();
     printf("textest: %d converted, %d left, %d bad, %.1f MB read, %.1f MB made\n", sConverted, sLeft, sBad, sIn / 1e6, sOut / 1e6);
     printf("textest: %.1f s in all; reading %.1f s, waiting %.1f s, SPU work %.1f s, slowest picture %.2f s\n", t, sReading, sWaiting, sSpu, sWorst);
+    printf("textest: unpacking %.1f s, filters %.1f s, blocks and copies %.1f s\n", sSpu - sRows, sRows - sBlocks, sBlocks);
     printf("textest: %d checked against the PPU, which took %.1f s where the SPUs took %.1f s\n", sChecked, sPpu, sPpuSame);
     printf("textest: %s\n", sBad || !sConverted ? "FAIL" : "PASS");
     return 0;
