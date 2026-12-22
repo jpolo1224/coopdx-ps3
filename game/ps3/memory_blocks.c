@@ -194,9 +194,14 @@ static void small_give(void *p) {
     if (!--page->used) { unlink_page(&sOpen[page->kind], page); drop_page(page); }
 }
 
+// While scripts load, this is called now and then. (A Lua count hook would do, but slows down every instruction.)
+void (*ps3_lua_busy)(void);
+
 // Lua always knows how big a thing was, so nothing has to be written down beside it
 void *ps3_lua_alloc(void *unused, void *p, size_t was, size_t n) {
     (void) unused;
+    static unsigned calls;
+    if (ps3_lua_busy && !(++calls & 1023)) ps3_lua_busy();
     if (!p) was = 0;
     if (!n) {
         if (p) { if (was <= SMALL) small_give(p); else __wrap_free(p); }

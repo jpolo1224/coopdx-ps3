@@ -1015,8 +1015,6 @@ static int smlua_load_script_now(struct Mod* mod, struct ModFile* file, u16 remo
     return 0;
 }
 
-static void smlua_loading_hook(UNUSED lua_State *L, UNUSED lua_Debug *ar) { network_still_loading(); }
-
 int smlua_load_script(struct Mod* mod, struct ModFile* file, u16 remoteIndex, bool isModInit) {
     lua_State* L = gLuaState;
     // Lua goes on with these while playing: it clears up when it has grown by a fifth, not when it has doubled.
@@ -1025,9 +1023,10 @@ int smlua_load_script(struct Mod* mod, struct ModFile* file, u16 remoteIndex, bo
     int pause = lua_gc(L, LUA_GCSETPAUSE, 110);
     int speed = lua_gc(L, LUA_GCSETSTEPMUL, 4000);
     static int depth = 0;
-    if (!depth++) { lua_sethook(L, smlua_loading_hook, LUA_MASKCOUNT, 200000); }
+    extern void (*ps3_lua_busy)(void);
+    if (!depth++) { ps3_lua_busy = network_still_loading; }
     int rc = smlua_load_script_now(mod, file, remoteIndex, isModInit);
-    if (!--depth) { lua_sethook(L, NULL, 0, 0); }
+    if (!--depth) { ps3_lua_busy = NULL; }
     lua_gc(L, LUA_GCSETPAUSE, pause);
     lua_gc(L, LUA_GCSETSTEPMUL, speed);
     return rc;
@@ -1147,6 +1146,20 @@ edit("src/pc/network/network_player.c",
      ("        } else {\n            network_shutdown(true, false, true, false);\n", '        } else {\n            printf("closed: the host left\\n");\n            network_shutdown(true, false, true, false);\n'))
 edit("src/pc/network/coopnet/coopnet.c",
      ("    if (lobbyId == sLocalLobbyId && userId == coopnet_get_local_user_id()) {\n        network_shutdown", '    if (lobbyId == sLocalLobbyId && userId == coopnet_get_local_user_id()) {\n        printf("closed: CoopNet took us out of the lobby\\n");\n        network_shutdown'))
+
+# Loading the mods holds up the picture, so what is on the screen by then has to say so
+edit("src/pc/djui/djui_panel_host_message.c",
+     ("void djui_panel_do_host(bool reconnecting, bool playSound) {\n", "void djui_panel_do_host(bool reconnecting, bool playSound) {\n    extern bool ps3_host_later(bool reconnecting, bool playSound);\n    if (ps3_host_later(reconnecting, playSound)) { return; }\n"))
+edit("src/pc/djui/djui_panel_join_message.c",
+     ("void djui_panel_join_message_cancel(", """void djui_panel_join_message_loading(void) {
+    if (!gDjuiPanelJoinMessageVisible || sDisplayingError) { return; }
+    sDisplayingError = true; // the text stays
+    djui_text_set_text(sPanelText, DLANG(PS3, LOADING));
+}
+
+void djui_panel_join_message_cancel("""))
+edit("src/pc/network/packets/packet_join.c",
+     ("    LOG_INFO(\"sending join request\");\n", "    LOG_INFO(\"sending join request\");\n    extern void djui_panel_join_message_loading(void);\n    if (gRemoteMods.entryCount > 0) { djui_panel_join_message_loading(); }\n"))
 
 # Every file of every mod has room for a path of 4096 letters: 10 MB with a dozen mods. A PS3 path ends at 1024.
 edit("src/pc/platform.h", ("#define SYS_MAX_PATH 4096\n", "#define SYS_MAX_PATH 1024\n"))

@@ -15,6 +15,9 @@ sed -i 's/h->islittle = nativeendian\.little;/h->islittle = 1;/' "$R/ext/lua/src
 # The line numbers of a function with more than 8192 instructions, a table of data, are dropped: 9 MB in one mod
 sed -i 's/^  luaM_reallocvector(L, f->lineinfo, f->sizelineinfo, fs->pc, int);$/  int lines = fs->pc > 8192 ? 0 : fs->pc;\n  luaM_reallocvector(L, f->lineinfo, f->sizelineinfo, lines, int);/; s/^  f->sizelineinfo = fs->pc;$/  f->sizelineinfo = lines;/' "$R/ext/lua/src/lparser.c"
 [ "$(grep -c 'sizelineinfo = lines;\|int lines = fs->pc > 8192' "$R/ext/lua/src/lparser.c")" = 2 ] || { echo "FAIL lparser.c: line numbers"; exit 1; }
+# Whole numbers become text without snprintf
+sed -i 's/len = lua_integer2str(buff, sizeof(buff), ivalue(obj));/len = ps3_integer2str(buff, ivalue(obj));/; s/^#include "lvm.h"$/#include "lvm.h"\n#include "lua_numbers.h"/' "$R/ext/lua/src/lobject.c"
+[ "$(grep -c 'ps3_integer2str\|lua_numbers.h' "$R/ext/lua/src/lobject.c")" = 2 ] || { echo "FAIL lobject.c: numbers"; exit 1; }
 export O R CCACHE=$(command -v ccache)
 WRAP="-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free" # game/ps3/memory_blocks.c
 if [ "$MODE" != link ]; then

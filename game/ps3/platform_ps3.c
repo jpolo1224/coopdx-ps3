@@ -33,6 +33,8 @@
 #include "pc/controller/controller_keyboard.h"
 #include "pc/controller/controller_mouse.h"
 #include "pc/djui/djui.h"
+#include "pc/mods/mods.h"
+#include "pc/network/network.h"
 #include "pc/djui/djui_interactable.h"
 #include "pc/djui/djui_inputbox.h"
 #include "pc/djui/djui_unicode.h"
@@ -277,7 +279,28 @@ static void log_memory(void) {
     printf("memory: %u MB free\n", now >> 20);
 }
 
-static void window_main_loop(void (*frame)(void)) { kb_update(); frame(); log_memory(); tex_packs_update(); add_files_update(); if (sNotice && gDjuiRoot) { djui_popup_create(sNotice, 2); sNotice = NULL; } if (rsx_video_quit_requested()) game_exit(); }
+// Hosting with mods starts a few pictures later, once the message about it has slid in
+static struct { int wait; bool now, reconnecting, sound; } sHost;
+bool ps3_host_later(bool reconnecting, bool sound) {
+    if (sHost.now) return false;
+    if (sHost.wait) return true;
+    bool any = false;
+    for (int i = 0; i < gLocalMods.entryCount; i++) any |= gLocalMods.entries[i]->enabled;
+    if (!any || !gDjuiRoot) return false;
+    djui_popup_create(DLANG(PS3, LOADING), 3);
+    sHost.wait = 12; sHost.reconnecting = reconnecting; sHost.sound = sound;
+    return true;
+}
+
+static void host_update(void) {
+    extern void djui_panel_do_host(bool reconnecting, bool playSound);
+    if (!sHost.wait || --sHost.wait || gNetworkType != NT_NONE) return;
+    sHost.now = true;
+    djui_panel_do_host(sHost.reconnecting, sHost.sound);
+    sHost.now = false;
+}
+
+static void window_main_loop(void (*frame)(void)) { kb_update(); frame(); host_update(); log_memory(); tex_packs_update(); add_files_update(); if (sNotice && gDjuiRoot) { djui_popup_create(sNotice, 2); sNotice = NULL; } if (rsx_video_quit_requested()) game_exit(); }
 static void window_dimensions(uint32_t *w, uint32_t *h) { *w = gRsxWidth; *h = gRsxHeight; }
 static void window_events(void) {}
 static bool window_start_frame(void) { return true; }
