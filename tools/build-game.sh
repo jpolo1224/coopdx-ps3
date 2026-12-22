@@ -9,6 +9,9 @@ DIRS="src src/engine src/game src/audio src/menu src/buffers actors levels bin d
   for f in alBnkfNew guLookAtRef guMtxF2L guNormalize guOrthoF guPerspectiveF guRotateF guScaleF guTranslateF ldiv; do echo lib/src/$f.c; done
 } | sort -u | grep -vE 'src/game/main\.c|gfx_(opengl|sdl|direct3d|dxgi)|audio_sdl|controller_sdl|controller_mouse|update_checker' > "$O/files"
 { ls "$R"/game/ps3/*.c "$R"/ps3/compat/ps3compat.c "$R"/gen/src/*.c "$R"/gen/src/*.cpp; ls "$R"/ext/lua/src/*.c | grep -vE '/(lua|luac)\.c$'; } >> "$O/files"
+# string.pack uses the byte order of a PC unless told otherwise: mods send the result to players on a PC
+sed -i 's/h->islittle = nativeendian\.little;/h->islittle = 1;/' "$R/ext/lua/src/lstrlib.c"
+[ "$(grep -c 'h->islittle = 1;' "$R/ext/lua/src/lstrlib.c")" = 3 ] || { echo "FAIL lstrlib.c: byte order"; exit 1; }
 export O R CCACHE=$(command -v ccache)
 if [ "$MODE" != link ]; then
 { bash "$R/tools/build-spu.sh" "$R" "$O" tex_spu && bash "$R/tools/build-spu.sh" "$R" "$O" geo_spu; } > "$O/spu.log" 2>&1 || { cat "$O/spu.log"; exit 1; }

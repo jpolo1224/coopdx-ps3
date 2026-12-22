@@ -24,4 +24,4 @@ data = b''.join(struct.pack('>h', int(9000 * math.sin(i / 8) * math.exp(-i / 400
 chunk = lambda k, b: k + struct.pack('>I', len(b)) + b + b'\0' * (len(b) & 1)
 rate = bytes.fromhex('400dac44000000000000') # 22050 as an 80 bit number
 body = b'AIFF' + chunk(b'COMM', struct.pack('>hIh', 1, n, 16) + rate) + chunk(b'SSND', bytes(8) + data)
-open(d + '/sound/beep.aiff', 'wb').write(chunk(b'FORM', body))
+for name in ('beep', 'tune'): open(d + '/sound/%s.aiff' % name, 'wb').write(chunk(b'FORM', body))

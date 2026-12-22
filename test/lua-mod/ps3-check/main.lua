@@ -140,7 +140,7 @@ local function media()
         return t.width, t.height, p[11].r, p[11].g, p[11].b, p[11].a
     end)
     check("audio.sample", function() wave_file = audio_sample_load("beep.aiff") audio_sample_play(wave_file, gMarioStates[0].pos, 1) return wave_file.loaded end)
-    check("audio.stream", function() local s = audio_stream_load("beep.aiff") audio_stream_set_looping(s, false) audio_stream_play(s, true, 0.5) return s.loaded, audio_stream_get_volume(s), audio_stream_get_looping(s) end)
+    check("audio.stream", function() local s = audio_stream_load("tune.aiff") audio_stream_set_looping(s, false) audio_stream_play(s, true, 0.5) return s.loaded, audio_stream_get_volume(s), audio_stream_get_looping(s) end)
     check("hud.measure", function() local r = {} for _, f in ipairs({ FONT_NORMAL, FONT_MENU, FONT_HUD, FONT_ALIASED, FONT_SPECIAL }) do djui_hud_set_font(f) r[#r + 1] = djui_hud_measure_text("Hello, PS3 0123") end return r end)
     check("graphics.list", function()
         local r = {}

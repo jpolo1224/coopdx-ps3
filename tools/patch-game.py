@@ -745,5 +745,11 @@ edit("src/pc/gfx/gfx_pc.c",
      ("    if (v1->clip_rej & v2->clip_rej & v3->clip_rej) {\n        // The whole", "    if (!sGpu.setup_only && (v1->clip_rej & v2->clip_rej & v3->clip_rej)) {\n        // The whole"),
      ("    if ((rsp.geometry_mode & G_CULL_BOTH) != 0) {\n        float dx1", "    if (!sGpu.setup_only && (rsp.geometry_mode & G_CULL_BOTH) != 0) {\n        float dx1"))
 
+# Numbers in files that mods write have the byte order of a PC, so a mod reads the same bytes everywhere.
+edit("src/pc/mods/mod_fs.cpp",
+     ("template <typename T>\nstatic T mod_fs_file_read_data(", "template <typename T>\nstatic T mod_fs_pc_order(T value) {\n    unsigned char *b = (unsigned char *) &value;\n    for (size_t i = 0; i < sizeof(T) / 2; i++) { unsigned char t = b[i]; b[i] = b[sizeof(T) - 1 - i]; b[sizeof(T) - 1 - i] = t; }\n    return value;\n}\n\ntemplate <typename T>\nstatic T mod_fs_file_read_data("),
+     ("    memcpy(&value, file->data.bin + file->offset, sizeof(T));\n    file->offset += sizeof(T);\n    return value;\n", "    memcpy(&value, file->data.bin + file->offset, sizeof(T));\n    file->offset += sizeof(T);\n    return mod_fs_pc_order(value);\n"),
+     ("        memcpy(file->data.bin + file->offset, &value, sizeof(T));\n", "        value = mod_fs_pc_order(value);\n        memcpy(file->data.bin + file->offset, &value, sizeof(T));\n"))
+
 done.touch()
 print("patch-game: ok")
