@@ -508,10 +508,16 @@ edit("data/dynos.cpp.h",
     const char *mFile = NULL; // where the picture is, when it was left in its file
     s32 mFileOffset = 0;
     s32 mFileSize = 0;
+    bool mFileRaw = false;    // plain pixels, four bytes each
     bool Packed() const { return mRawData.Empty() && (mFile || !mPngData.Empty()); }
 };"""))
 edit("data/dynos_bin_tex.cpp",
-     ("DataNode<TexData>* DynOS_Tex_Load(BinFile *aFile, GfxData *aGfxData) {\n", """// Notes where a pack's picture is and how big it is, without reading it
+     ("DataNode<TexData>* DynOS_Tex_Load(BinFile *aFile, GfxData *aGfxData) {\n", """static const char *DynOS_Tex_FileName(const char *aName) {
+    static std::set<std::string> sFiles;
+    return sFiles.insert(aName).first->c_str();
+}
+
+// Notes where a pack's picture is and how big it is, without reading it
 static bool DynOS_Tex_LeaveInFile(BinFile *aFile, bool aPack, TexData *aData) {
     if (!aPack || !aFile->GetFilename()) { return false; }
     s32 _Start = aFile->Offset();
@@ -522,8 +528,7 @@ static bool DynOS_Tex_LeaveInFile(BinFile *aFile, bool aPack, TexData *aData) {
     aFile->Read<u8>(_Head, sizeof(_Head));
     bool _Ps3 = !memcmp(_Head, "PS3T", 4);
     if (!_Ps3 && memcmp(_Head, "\\x89PNG\\r\\n\\x1a\\n", 8)) { aFile->SetOffset(_Start); return false; }
-    static std::set<std::string> sFiles;
-    aData->mFile = sFiles.insert(aFile->GetFilename()).first->c_str();
+    aData->mFile = DynOS_Tex_FileName(aFile->GetFilename());
     aData->mFileOffset = _Offset;
     aData->mFileSize = _Size;
     aData->mRawWidth  = _Head[16] << 24 | _Head[17] << 16 | _Head[18] << 8 | _Head[19];
@@ -533,12 +538,35 @@ static bool DynOS_Tex_LeaveInFile(BinFile *aFile, bool aPack, TexData *aData) {
     return true;
 }
 
+// The same for plain pixels, which a big pack made on a PC has: hundreds of MB of them
+static bool DynOS_Tex_LeavePixelsInFile(BinFile *aFile, bool aPack, TexData *aData) {
+    if (!aPack || !aFile->GetFilename() || aData->mRawFormat != G_IM_FMT_RGBA || aData->mRawSize != G_IM_SIZ_32b) { return false; }
+    s32 _Width = aData->mRawWidth, _Height = aData->mRawHeight, _Start = aFile->Offset();
+    s32 _Size = aFile->Read<s32>();
+    s32 _Offset = aFile->Offset();
+    if (_Width < 1 || _Height < 1 || _Width > 4096 || _Height > 4096 || _Size != _Width * _Height * 4 || _Size > aFile->Size() - _Offset) {
+        aFile->SetOffset(_Start);
+        return false;
+    }
+    aData->mFile = DynOS_Tex_FileName(aFile->GetFilename());
+    aData->mFileOffset = _Offset;
+    aData->mFileSize = _Size;
+    aData->mFileRaw = true;
+    aFile->SetOffset(_Offset + _Size);
+    return true;
+}
+
 DataNode<TexData>* DynOS_Tex_Load(BinFile *aFile, GfxData *aGfxData) {
 """),
+     # A folder of PNGs: DynOS would write every picture as plain pixels, five times the size. A pack keeps its PNGs.
+     ("_TexData, (_OverrideName != NULL));", "_TexData, _OverrideName != NULL && aAllowCustomTextures);"),
+     ("        _TexNode->mData->mRawHeight = _File->Read<s32>();\n        _TexNode->mData->mRawData.Read(_File);\n",
+      "        _TexNode->mData->mRawHeight = _File->Read<s32>();\n        if (!DynOS_Tex_LeavePixelsInFile(_File, aAddToPack, _TexNode->mData)) { _TexNode->mData->mRawData.Read(_File); }\n"),
      ("            _Node->mData->mRawData   = _LoadedNode->mData->mRawData;\n", """            _Node->mData->mRawData   = _LoadedNode->mData->mRawData;
             _Node->mData->mFile       = _LoadedNode->mData->mFile;
             _Node->mData->mFileOffset = _LoadedNode->mData->mFileOffset;
             _Node->mData->mFileSize   = _LoadedNode->mData->mFileSize;
+            _Node->mData->mFileRaw    = _LoadedNode->mData->mFileRaw;
 """),
      ("""        _Node->mData->mPngData.Read(aFile);
         if (!_Node->mData->mPngData.Empty()) {
@@ -574,6 +602,7 @@ static u8 *DynOS_Tex_Unpack(TexData *aData, s32 *aWidth, s32 *aHeight, bool *aUp
         bool _Ok = _Read && f_seek(_File, aData->mFileOffset, SEEK_SET) == 0 && f_read(_Read, 1, _Size, _File) == (size_t) _Size;
         if (_File) { f_close(_File); }
         if (!_Ok) { free(_Read); return NULL; }
+        if (aData->mFileRaw) { *aWidth = aData->mRawWidth; *aHeight = aData->mRawHeight; return _Read; }
         _Png = _Read;
     }
     u8 *_Pixels = NULL;
