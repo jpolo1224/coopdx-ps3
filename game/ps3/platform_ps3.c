@@ -238,10 +238,37 @@ static const char *sNotice;
 void ps3_notice(const char *message) { sNotice = message; }
 
 // Logs memory when it has dropped by 4 MB or more since the last line
+// Everything in MB: free in the system, free inside our heap (in pieces), and who holds the rest
+void ps3_log_memory(const char *when) {
+    extern int smlua_memory(bool clear);
+    extern u32 smlua_anim_memory(void);
+    extern void smlua_audio_memory(u32 *files, u32 *open);
+    volatile struct { u32 total, available; } info = { 0, 0 };
+    lv2syscall1(352, (u64) &info);
+    struct mallinfo heap = mallinfo();
+    u32 files, open;
+    smlua_audio_memory(&files, &open);
+    printf("memory, %s: %.1f free + %.1f in pieces, heap uses %.1f: Lua %.1f, animations %.1f, sounds %.1f and %u open\n", when,
+           info.available / 1048576.f, (u32) heap.fordblks / 1048576.f, (u32) heap.uordblks / 1048576.f,
+           smlua_memory(false) / 1024.f, smlua_anim_memory() / 1048576.f, files / 1048576.f, open);
+}
+
+// Lua only clears up on its own when it has grown enough. When memory is short, that is too late.
+static void spare_memory(u32 available) {
+    extern int smlua_memory(bool clear);
+    static u32 last;
+    if (available > 12 * 1024 * 1024 || (last && ps3_ticks() / ps3_tick_rate() - last < 5)) return;
+    last = ps3_ticks() / ps3_tick_rate();
+    int was = smlua_memory(false), is = smlua_memory(true);
+    printf("memory: only %u MB free, Lua cleared %d KB\n", available >> 20, was - is);
+}
+
 static void log_memory(void) {
     static u32 frame, lowest = 0xffffffff;
     if (frame++ % 60) return;
     u32 now = ps3_free_memory();
+    spare_memory(now);
+    if (frame % 3600 == 61) ps3_log_memory("now");
     if (now + 4 * 1024 * 1024 > lowest) return;
     lowest = now;
     printf("memory: %u MB free\n", now >> 20);

@@ -12,6 +12,9 @@ DIRS="src src/engine src/game src/audio src/menu src/buffers actors levels bin d
 # string.pack uses the byte order of a PC unless told otherwise: mods send the result to players on a PC
 sed -i 's/h->islittle = nativeendian\.little;/h->islittle = 1;/' "$R/ext/lua/src/lstrlib.c"
 [ "$(grep -c 'h->islittle = 1;' "$R/ext/lua/src/lstrlib.c")" = 3 ] || { echo "FAIL lstrlib.c: byte order"; exit 1; }
+# The line numbers of a function with more than 8192 instructions, a table of data, are dropped: 9 MB in one mod
+sed -i 's/^  luaM_reallocvector(L, f->lineinfo, f->sizelineinfo, fs->pc, int);$/  int lines = fs->pc > 8192 ? 0 : fs->pc;\n  luaM_reallocvector(L, f->lineinfo, f->sizelineinfo, lines, int);/; s/^  f->sizelineinfo = fs->pc;$/  f->sizelineinfo = lines;/' "$R/ext/lua/src/lparser.c"
+[ "$(grep -c 'sizelineinfo = lines;\|int lines = fs->pc > 8192' "$R/ext/lua/src/lparser.c")" = 2 ] || { echo "FAIL lparser.c: line numbers"; exit 1; }
 export O R CCACHE=$(command -v ccache)
 if [ "$MODE" != link ]; then
 { bash "$R/tools/build-spu.sh" "$R" "$O" tex_spu && bash "$R/tools/build-spu.sh" "$R" "$O" geo_spu; } > "$O/spu.log" 2>&1 || { cat "$O/spu.log"; exit 1; }

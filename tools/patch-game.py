@@ -782,6 +782,7 @@ edit("src/pc/lua/utils/smlua_audio_utils.h",
 
     // while it is closed: how to go on once it is opened again
     bool open;
+    bool onDisk; // long music: its file is only in memory while it is open
     bool looping_;
     bool seeking;
     bool ended;
@@ -797,6 +798,19 @@ edit("src/pc/lua/utils/smlua_audio_utils.c",
      ("static struct ModAudio* find_mod_audio(const char *filepath) {\n", """#define MOD_AUDIO_MOST_OPEN 16
 static u32 sModAudioOpen = 0;
 static u32 sModAudioUse = 0;
+
+static bool audio_read(struct ModAudio *audio) {
+    FILE *f = f_open_r(audio->filepath);
+    if (!f) { return false; }
+    audio->buffer = malloc(audio->bufferSize);
+    if (audio->buffer && f_read(audio->buffer, 1, audio->bufferSize, f) < audio->bufferSize) {
+        free(audio->buffer);
+        audio->buffer = NULL;
+    }
+    f_close(f);
+    f_delete(f);
+    return audio->buffer != NULL;
+}
 
 static void audio_close(struct ModAudio *audio) {
     pthread_mutex_lock(&sModMixMutex);
@@ -817,6 +831,10 @@ static void audio_close(struct ModAudio *audio) {
     ma_decoder_uninit(&audio->decoder);
     audio->open = false;
     sModAudioOpen--;
+    if (audio->onDisk) {
+        free(audio->buffer);
+        audio->buffer = NULL;
+    }
     pthread_mutex_unlock(&sModMixMutex);
 }
 
@@ -837,6 +855,7 @@ static void audio_close_unused(struct ModAudio *keep) {
 static bool audio_open(struct ModAudio *audio) {
     audio->lastUse = ++sModAudioUse;
     if (audio->open) { return true; }
+    if (!audio->buffer && !audio_read(audio)) { return false; }
     if (ma_decoder_init_memory(audio->buffer, audio->bufferSize, NULL, &audio->decoder) != MA_SUCCESS) { return false; }
     if (audio->isStream) {
         ma_decoder_seek_to_pcm_frame(&audio->decoder, audio->cursor);
@@ -859,6 +878,16 @@ static bool audio_open(struct ModAudio *audio) {
     return true;
 }
 
+void smlua_audio_memory(u32 *files, u32 *open) {
+    *files = 0;
+    *open = sModAudioOpen;
+    if (!sModAudioPool) { return; }
+    for (struct DynamicPoolNode *node = sModAudioPool->tail; node; node = node->prev) {
+        struct ModAudio *audio = node->ptr;
+        if (audio->buffer) { *files += audio->bufferSize; }
+    }
+}
+
 static void audio_set_volume(struct ModAudio *audio, f32 volume) {
     if (audio->open) { ma_sound_set_volume(&audio->sound, volume); } else { audio->volume_ = volume; }
 }
@@ -879,6 +908,8 @@ static struct ModAudio* find_mod_audio(const char *filepath) {
     audio->open = true;
     audio->lastUse = ++sModAudioUse;
     sModAudioOpen++;
+    audio->onDisk = isStream && size > 96 * 1024 && !is_mod_fs_file(filepath);
+    if (audio->onDisk) { audio_close(audio); }
     audio_close_unused(audio);
     return audio;
 """),
@@ -974,6 +1005,9 @@ static int smlua_load_script_now(struct Mod* mod, struct ModFile* file, u16 remo
      ("        LOG_LUA(\"Failed to execute lua script '%s'.\", file->cachedPath);\n    }\n", "        LOG_LUA(\"Failed to execute lua script '%s'.\", file->cachedPath);\n        if (rc == LUA_ERRMEM) { printf(\"mods: no memory left for this script, %u MB free\\n\", ps3_free_memory() >> 20); }\n    }\n"),
      ("void smlua_init(void) {\n", """int smlua_load_script(struct Mod* mod, struct ModFile* file, u16 remoteIndex, bool isModInit) {
     lua_State* L = gLuaState;
+    // Lua goes on with these while playing: it clears up when it has grown by a fifth, not when it has doubled.
+    lua_gc(L, LUA_GCSETPAUSE, 120);
+    lua_gc(L, LUA_GCSETSTEPMUL, 1000);
     int pause = lua_gc(L, LUA_GCSETPAUSE, 110);
     int speed = lua_gc(L, LUA_GCSETSTEPMUL, 4000);
     int rc = smlua_load_script_now(mod, file, remoteIndex, isModInit);
@@ -982,12 +1016,33 @@ static int smlua_load_script_now(struct Mod* mod, struct ModFile* file, u16 remo
     return rc;
 }
 
+int smlua_memory(bool clear) {
+    if (!gLuaState) { return 0; }
+    if (clear) { lua_gc(gLuaState, LUA_GCCOLLECT, 0); }
+    return lua_gc(gLuaState, LUA_GCCOUNT, 0);
+}
+
 void smlua_init(void) {
 """),
+     ("    gLuaState = luaL_newstate();\n", "    extern void ps3_log_memory(const char *when);\n    ps3_log_memory(\"before mods\");\n    gLuaState = luaL_newstate();\n"),
      ("    smlua_call_event_hooks(HOOK_ON_MODS_LOADED);\n", """    smlua_call_event_hooks(HOOK_ON_MODS_LOADED);
     extern void ps3_notice(const char *message);
+    extern void ps3_log_memory(const char *when);
+    ps3_log_memory("mods loaded");
     printf("mods: loaded, %u MB free, Lua uses %d MB\\n", ps3_free_memory() >> 20, lua_gc(L, LUA_GCCOUNT, 0) >> 10);
     if (ps3_free_memory() < 12 * 1024 * 1024) { ps3_notice(DLANG(PS3, FULL)); }
+"""))
+
+edit("src/pc/lua/utils/smlua_anim_utils.c",
+     ("void smlua_anim_util_set_animation(struct Object *obj, const char *name) {\n", """u32 smlua_anim_memory(void) {
+    u32 size = 0;
+    for (struct CustomAnimation *node = sCustomAnimationHead; node; node = node->next) {
+        size += 2 * (node->anim->valuesLength + node->anim->indexLength);
+    }
+    return size;
+}
+
+void smlua_anim_util_set_animation(struct Object *obj, const char *name) {
 """))
 
 # zlib asks for 260 KB per packet and gives it back. Keeping it is quicker, and packets still go out when
