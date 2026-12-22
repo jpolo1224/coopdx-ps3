@@ -251,6 +251,11 @@ void ps3_log_memory(const char *when) {
     printf("memory, %s: %.1f free + %.1f in pieces, heap uses %.1f: Lua %.1f, animations %.1f, sounds %.1f and %u open\n", when,
            info.available / 1048576.f, (u32) heap.fordblks / 1048576.f, (u32) heap.uordblks / 1048576.f,
            smlua_memory(false) / 1024.f, smlua_anim_memory() / 1048576.f, files / 1048576.f, open);
+#ifdef MEMTRACK
+    extern void memtrack_report(int grew);
+    static bool remembered;
+    if (strcmp(when, "now")) { memtrack_report(0); remembered = true; } else if (remembered) { memtrack_report(1); }
+#endif
 }
 
 // Lua only clears up on its own when it has grown enough. When memory is short, that is too late.

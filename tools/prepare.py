@@ -66,6 +66,8 @@ for f in sorted(cn.iterdir()):
         text = edit(text, "            LOG_INFO(\"Local candidate : %s\\n\", local);\n",
                     "            gPeerRoute = std::string(local) + \"|\" + remote;\n            LOG_INFO(\"Local candidate : %s\\n\", local);\n", name=f.name)
         # Say in the log how each link to a player went: kinds of address only, never an address.
+        # Out of memory: lose the packet, not the game
+        text = edit(text, "    memcpy((void*)recv.data, data, size);\n", "    if (!recv.data) { return; }\n    memcpy((void*)recv.data, data, size);\n", name=f.name)
         text = edit(text, "void Peer::Update() {\n", """static void sCount(int* seen, const char* sdp) {
     seen[strstr(sdp, " host") ? 0 : strstr(sdp, " srflx") ? 1 : strstr(sdp, " relay") ? 2 : 3]++;
 }
