@@ -773,6 +773,241 @@ edit("src/pc/rom_checker.cpp",
 """),
      ("inline static void rename_tmp_folder() {\n", 'extern "C" void ps3_keep_rom(char *name, int room);\n\ninline static void rename_tmp_folder() {\n'))
 
+# Mods open every sound they might ever play, and an open ogg takes about 185 KB: a pack with 460 voice
+# clips needs 86 MB. Here only the latest few stay open. The rest keep their file and settings, and are
+# opened again when played.
+edit("src/pc/lua/utils/smlua_audio_utils.h",
+     ("    bool loaded;\n    bool alive;\n", """    bool loaded;
+    bool alive;
+
+    // while it is closed: how to go on once it is opened again
+    bool open;
+    bool looping_;
+    bool seeking;
+    bool ended;
+    f32 volume_;
+    f32 pitch;
+    u32 lastUse;
+    u64 cursor;
+    u64 seekTo;
+    u64 loopBegin;
+    u64 loopEnd;
+"""))
+edit("src/pc/lua/utils/smlua_audio_utils.c",
+     ("static struct ModAudio* find_mod_audio(const char *filepath) {\n", """#define MOD_AUDIO_MOST_OPEN 16
+static u32 sModAudioOpen = 0;
+static u32 sModAudioUse = 0;
+
+static void audio_close(struct ModAudio *audio) {
+    pthread_mutex_lock(&sModMixMutex);
+    ma_uint64 cursor = 0, begin = 0, end = 0;
+    ma_data_source_get_cursor_in_pcm_frames(&audio->decoder, &cursor);
+    ma_data_source_get_loop_point_in_pcm_frames(&audio->decoder, &begin, &end);
+    ma_uint64 seek = audio->sound.seekTarget; // all bits set: none
+    audio->cursor = cursor;
+    audio->loopBegin = begin;
+    audio->loopEnd = end;
+    audio->seeking = (seek != ~(ma_uint64) 0);
+    audio->seekTo = audio->seeking ? seek : 0;
+    audio->ended = ma_sound_at_end(&audio->sound);
+    audio->looping_ = ma_sound_is_looping(&audio->sound);
+    audio->volume_ = ma_sound_get_volume(&audio->sound);
+    audio->pitch = ma_sound_get_pitch(&audio->sound);
+    ma_sound_uninit(&audio->sound);
+    ma_decoder_uninit(&audio->decoder);
+    audio->open = false;
+    sModAudioOpen--;
+    pthread_mutex_unlock(&sModMixMutex);
+}
+
+// Closes what was not used for longest, apart from what is playing
+static void audio_close_unused(struct ModAudio *keep) {
+    while (sModAudioOpen > MOD_AUDIO_MOST_OPEN) {
+        struct ModAudio *oldest = NULL;
+        for (struct DynamicPoolNode *node = sModAudioPool->tail; node; node = node->prev) {
+            struct ModAudio *audio = node->ptr;
+            if (audio == keep || !audio->loaded || !audio->open || ma_sound_is_playing(&audio->sound)) { continue; }
+            if (!oldest || (s32) (audio->lastUse - oldest->lastUse) < 0) { oldest = audio; }
+        }
+        if (!oldest) { return; }
+        audio_close(oldest);
+    }
+}
+
+static bool audio_open(struct ModAudio *audio) {
+    audio->lastUse = ++sModAudioUse;
+    if (audio->open) { return true; }
+    if (ma_decoder_init_memory(audio->buffer, audio->bufferSize, NULL, &audio->decoder) != MA_SUCCESS) { return false; }
+    if (audio->isStream) {
+        ma_decoder_seek_to_pcm_frame(&audio->decoder, audio->cursor);
+        ma_data_source_set_loop_point_in_pcm_frames(&audio->decoder, audio->loopBegin, audio->loopEnd);
+    }
+    if (ma_sound_init_from_data_source(&sModAudioEngine, &audio->decoder, audio->isStream ? MA_SOUND_STREAM_FLAGS : MA_SOUND_SAMPLE_FLAGS, NULL, &audio->sound) != MA_SUCCESS) {
+        ma_decoder_uninit(&audio->decoder);
+        return false;
+    }
+    if (audio->isStream) {
+        ma_sound_set_looping(&audio->sound, audio->looping_);
+        ma_sound_set_pitch(&audio->sound, audio->pitch);
+        if (audio->seeking) { ma_sound_seek_to_pcm_frame(&audio->sound, audio->seekTo); }
+        audio->sound.atEnd = audio->ended; // started again, it begins at 0
+    }
+    ma_sound_set_volume(&audio->sound, audio->volume_);
+    audio->open = true;
+    sModAudioOpen++;
+    audio_close_unused(audio);
+    return true;
+}
+
+static void audio_set_volume(struct ModAudio *audio, f32 volume) {
+    if (audio->open) { ma_sound_set_volume(&audio->sound, volume); } else { audio->volume_ = volume; }
+}
+
+// What is left of a sound that is destroyed
+static void audio_uninit(struct ModAudio *audio) {
+    if (!audio->open) { return; }
+    ma_sound_uninit(&audio->sound);
+    ma_decoder_uninit(&audio->decoder);
+    audio->open = false;
+    sModAudioOpen--;
+}
+
+static struct ModAudio* find_mod_audio(const char *filepath) {
+"""),
+     ("    audio->loaded = true;\n    audio->alive = true;\n    return audio;\n", """    audio->loaded = true;
+    audio->alive = true;
+    audio->open = true;
+    audio->lastUse = ++sModAudioUse;
+    sModAudioOpen++;
+    audio_close_unused(audio);
+    return audio;
+"""),
+     ("""    audio->alive = false;
+    ma_sound_uninit(&audio->sound);
+    ma_decoder_uninit(&audio->decoder);
+""", "    audio->alive = false;\n    audio_uninit(audio);\n"),
+     ("""    if (!audio_sanity_check(audio, true, "play")) { return; }
+""", """    if (!audio_sanity_check(audio, true, "play") || !audio_open(audio)) { return; }
+"""),
+     ("""    if (!audio_sanity_check(audio, true, "pause")) { return; }
+""", """    if (!audio_sanity_check(audio, true, "pause") || !audio->open) { return; }
+"""),
+     ("""    if (!audio_sanity_check(audio, true, "stop")) { return; }
+""", """    if (!audio_sanity_check(audio, true, "stop")) { return; }
+    if (!audio->open) { audio->seeking = true; audio->seekTo = 0; return; }
+"""),
+     ("    u64 cursor; ma_data_source_get_cursor_in_pcm_frames(&audio->decoder, &cursor);\n",
+      "    u64 cursor = audio->cursor;\n    if (audio->open) { ma_data_source_get_cursor_in_pcm_frames(&audio->decoder, &cursor); }\n"),
+     ("""    if (!audio_sanity_check(audio, true, "set stream position for")) { return; }
+""", """    if (!audio_sanity_check(audio, true, "set stream position for") || !audio_open(audio)) { return; }
+"""),
+     ("    return ma_sound_is_looping(&audio->sound);\n", "    return audio->open ? ma_sound_is_looping(&audio->sound) : audio->looping_;\n"),
+     ("    ma_sound_set_looping(&audio->sound, looping);\n", "    if (audio->open) { ma_sound_set_looping(&audio->sound, looping); } else { audio->looping_ = looping; }\n"),
+     ("""    if (!audio_sanity_check(audio, true, "set stream loop points for")) { return; }
+""", """    if (!audio_sanity_check(audio, true, "set stream loop points for") || !audio_open(audio)) { return; }
+"""),
+     ("    return ma_sound_get_pitch(&audio->sound);\n", "    return audio->open ? ma_sound_get_pitch(&audio->sound) : audio->pitch;\n"),
+     ("    ma_sound_set_pitch(&audio->sound, freq);\n", "    if (audio->open) { ma_sound_set_pitch(&audio->sound, freq); } else if (freq > 0) { audio->pitch = freq; }\n"),
+     ("    audio->baseVolume = volume;\n    ma_sound_set_volume(&audio->sound, get_audio_volume(audio));\n}\n", "    audio->baseVolume = volume;\n    audio_set_volume(audio, get_audio_volume(audio));\n}\n"),
+     ("    audio->volChannel = channel;\n    ma_sound_set_volume(&audio->sound, get_audio_volume(audio));\n", "    audio->volChannel = channel;\n    audio_set_volume(audio, get_audio_volume(audio));\n"),
+     ("""    ma_sound_stop(&audio->sound);
+    ma_sound_uninit(&audio->sound);
+    ma_decoder_uninit(&audio->decoder);
+""", "    audio_uninit(audio);\n"),
+     ("""    audio_sample_destroy_pending_copies();
+
+    ma_sound_stop(&audio->sound);
+    ma_sound_seek_to_pcm_frame(&audio->sound, 0);
+""", """    audio_sample_destroy_pending_copies();
+    if (!audio->open) { return; }
+
+    ma_sound_stop(&audio->sound);
+    ma_sound_seek_to_pcm_frame(&audio->sound, 0);
+"""),
+     ("""    if (!audio_sanity_check(audio, false, "play")) { return; }
+""", """    if (!audio_sanity_check(audio, false, "play") || !audio_open(audio)) { return; }
+"""),
+     ("            ma_sound_set_volume(&audio->sound, 0);\n        } else if (audio->isStream) {\n            ma_sound_set_volume(&audio->sound, gMasterVolume * musicVolume * audio->baseVolume);\n",
+      "            audio_set_volume(audio, 0);\n        } else if (audio->isStream) {\n            audio_set_volume(audio, gMasterVolume * musicVolume * audio->baseVolume);\n"),
+     ("            ma_sound_stop(&audio->sound);\n\n            pthread_mutex_lock", "            if (audio->open) { ma_sound_stop(&audio->sound); }\n\n            pthread_mutex_lock"),
+     ("            ma_sound_uninit(&audio->sound);\n            ma_decoder_uninit(&audio->decoder);\n            audio->loaded = false;\n", "            audio_uninit(audio);\n            audio->loaded = false;\n"))
+
+# A script is read piece by piece: with a 10 MB one, holding all of its text while it is compiled is what
+# no longer fits. What only the loading needed is cleared away after each mod.
+edit("src/pc/lua/smlua.c",
+     ("int smlua_load_script(struct Mod* mod, struct ModFile* file, u16 remoteIndex, bool isModInit) {\n", """struct ScriptText { FILE *file; char part[16 * 1024]; };
+
+static const char *smlua_read_script(UNUSED lua_State *L, void *data, size_t *size) {
+    struct ScriptText *text = data;
+    *size = f_read(text->part, 1, sizeof(text->part), text->file);
+    return *size ? text->part : NULL;
+}
+
+int smlua_load_script(struct Mod* mod, struct ModFile* file, u16 remoteIndex, bool isModInit) {
+"""),
+     ("""    f_seek(f, 0, SEEK_END);
+    size_t length = f_tell(f);
+    void *buffer = calloc(length + 1, 1);
+""", "    struct ScriptText *buffer = malloc(sizeof(struct ScriptText));\n"),
+     ("        LOG_LUA(\"Failed to load lua script '%s': Cannot allocate buffer.\", file->cachedPath);\n", "        LOG_LUA(\"Failed to load lua script '%s': Cannot allocate buffer.\", file->cachedPath);\n        f_close(f);\n        f_delete(f);\n"),
+     ("""    f_rewind(f);
+    if (f_read(buffer, 1, length, f) < length) {
+        LOG_LUA("Failed to load lua script '%s': Unexpected early end of file.", file->cachedPath);
+        gLuaInitializingScript = 0;
+        lua_settop(L, prevTop);
+        return LUA_ERRFILE;
+    }
+    f_close(f);
+    f_delete(f);
+
+    rc = luaL_loadbuffer(L, buffer, length, file->cachedPath);
+""", """    buffer->file = f;
+    rc = lua_load(L, smlua_read_script, buffer, file->cachedPath, NULL);
+    f_close(f);
+    f_delete(f);
+"""),
+     ("            lua_settop(L, 0);\n        }\n        gLuaActiveMod = NULL;\n", "            lua_settop(L, 0);\n        }\n        lua_gc(L, LUA_GCCOLLECT, 0);\n        gLuaActiveMod = NULL;\n"),
+     ("    smlua_call_event_hooks(HOOK_ON_MODS_LOADED);\n", """    smlua_call_event_hooks(HOOK_ON_MODS_LOADED);
+    extern u32 ps3_free_memory(void);
+    extern void ps3_notice(const char *message);
+    printf("mods: loaded, %u MB free, Lua uses %d MB\\n", ps3_free_memory() >> 20, lua_gc(L, LUA_GCCOUNT, 0) >> 10);
+    if (ps3_free_memory() < 12 * 1024 * 1024) { ps3_notice(DLANG(PS3, FULL)); }
+"""))
+
+# zlib asks for 260 KB per packet and gives it back. Keeping it is quicker, and packets still go out when
+# memory is short.
+edit("src/pc/network/packets/packet.c",
+     ("void packet_compress(struct Packet* p, u8** compBuffer, u32* compSize) {\n", """int packet_pack(u8 *dest, uLongf *destLen, const u8 *source, uLong sourceLen) {
+    static z_stream z;
+    static bool ready = false;
+    if (!ready && deflateInit(&z, Z_BEST_COMPRESSION) != Z_OK) { return Z_MEM_ERROR; }
+    ready = true;
+    deflateReset(&z);
+    z.next_in = (Bytef *) source; z.avail_in = sourceLen;
+    z.next_out = dest; z.avail_out = *destLen;
+    int rc = deflate(&z, Z_FINISH);
+    *destLen = z.total_out;
+    return rc == Z_STREAM_END ? Z_OK : Z_BUF_ERROR;
+}
+
+int packet_unpack(u8 *dest, uLongf *destLen, const u8 *source, uLong sourceLen) {
+    static z_stream z;
+    static bool ready = false;
+    if (!ready && inflateInit(&z) != Z_OK) { return Z_MEM_ERROR; }
+    ready = true;
+    inflateReset(&z);
+    z.next_in = (Bytef *) source; z.avail_in = sourceLen;
+    z.next_out = dest; z.avail_out = *destLen;
+    int rc = inflate(&z, Z_FINISH);
+    *destLen = z.total_out;
+    return rc == Z_STREAM_END ? Z_OK : Z_DATA_ERROR;
+}
+
+void packet_compress(struct Packet* p, u8** compBuffer, u32* compSize) {
+"""),
+     ("compress2((Bytef*)sCompBuffer, &compressedLen, (Bytef*)p->buffer, sourceSize, Z_BEST_COMPRESSION) == Z_OK", "packet_pack((u8*)sCompBuffer, &compressedLen, (u8*)p->buffer, sourceSize) == Z_OK"),
+     ("uncompress((Bytef*)p->buffer, &decompSize, (Bytef*)compBuffer, compSize) == Z_OK", "packet_unpack((u8*)p->buffer, &decompSize, compBuffer, compSize) == Z_OK"))
+
 # The texts of the port's own menus, in every language
 import re
 texts, lang = {}, None

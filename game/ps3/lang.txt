@@ -40,6 +40,7 @@ ADDING = ADDING
 ADDING_TEXT = Copying from the USB drive.\nPlease leave it in until this is done.
 ADDED = Added: %d\nTurn them on in the list.
 ADD_FAILED = Could not add:\n%s
+FULL = These mods fill the PS3's memory.\nTurning off your DynOS packs makes room.
 == German
 PREPARE_PACKS = Pakete für PS3 vorbereiten
 ADD_MODS = Mods hinzufügen
@@ -80,6 +81,7 @@ ADDING = WIRD HINZUGEFÜGT
 ADDING_TEXT = Es wird vom USB-Stick kopiert.\nBitte lass ihn stecken, bis alles fertig ist.
 ADDED = Hinzugefügt: %d\nSchalte sie in der Liste ein.
 ADD_FAILED = Konnte nicht hinzugefügt werden:\n%s
+FULL = Diese Mods füllen den Speicher der PS3.\nSchalte deine DynOS-Pakete aus, um Platz zu schaffen.
 == French
 PREPARE_PACKS = Préparer les packs pour PS3
 ADD_MODS = Ajouter des mods
@@ -120,6 +122,7 @@ ADDING = AJOUT EN COURS
 ADDING_TEXT = Copie depuis la clé USB.\nLaisse-la branchée jusqu'à la fin.
 ADDED = Ajoutés : %d\nActive-les dans la liste.
 ADD_FAILED = Impossible d'ajouter :\n%s
+FULL = Ces mods remplissent la mémoire de la PS3.\nDésactive tes packs DynOS pour faire de la place.
 == Spanish
 PREPARE_PACKS = Preparar packs para PS3
 ADD_MODS = Añadir mods
@@ -160,6 +163,7 @@ ADDING = AÑADIENDO
 ADDING_TEXT = Copiando desde la memoria USB.\nNo la quites hasta que termine.
 ADDED = Añadidos: %d\nActívalos en la lista.
 ADD_FAILED = No se pudo añadir:\n%s
+FULL = Estos mods llenan la memoria de la PS3.\nDesactiva tus packs DynOS para hacer sitio.
 == Italian
 PREPARE_PACKS = Prepara i pacchetti per PS3
 ADD_MODS = Aggiungi mod
@@ -200,6 +204,7 @@ ADDING = AGGIUNTA IN CORSO
 ADDING_TEXT = Copia dalla chiavetta USB.\nLasciala collegata fino alla fine.
 ADDED = Aggiunti: %d\nAttivali nell'elenco.
 ADD_FAILED = Impossibile aggiungere:\n%s
+FULL = Queste mod riempiono la memoria della PS3.\nDisattiva i tuoi pacchetti DynOS per fare spazio.
 == Portuguese
 PREPARE_PACKS = Preparar pacotes para PS3
 ADD_MODS = Adicionar mods
@@ -240,6 +245,7 @@ ADDING = ADICIONANDO
 ADDING_TEXT = Copiando do pen drive.\nDeixe-o conectado até terminar.
 ADDED = Adicionados: %d\nAtive-os na lista.
 ADD_FAILED = Não foi possível adicionar:\n%s
+FULL = Estes mods enchem a memória do PS3.\nDesative seus pacotes DynOS para liberar espaço.
 == Dutch
 PREPARE_PACKS = Pakketten voorbereiden voor PS3
 ADD_MODS = Mods toevoegen
@@ -280,6 +286,7 @@ ADDING = TOEVOEGEN
 ADDING_TEXT = Er wordt gekopieerd vanaf de USB-stick.\nLaat hem zitten tot het klaar is.
 ADDED = Toegevoegd: %d\nZet ze aan in de lijst.
 ADD_FAILED = Kon niet toevoegen:\n%s
+FULL = Deze mods vullen het geheugen van de PS3.\nZet je DynOS-pakketten uit om ruimte te maken.
 == Polish
 PREPARE_PACKS = Przygotuj paczki dla PS3
 ADD_MODS = Dodaj mody
@@ -320,6 +327,7 @@ ADDING = DODAWANIE
 ADDING_TEXT = Kopiowanie z pendrive'a.\nNie odłączaj go, aż się zakończy.
 ADDED = Dodano: %d\nWłącz je na liście.
 ADD_FAILED = Nie udało się dodać:\n%s
+FULL = Te mody zapełniają pamięć PS3.\nWyłącz paczki DynOS, aby zwolnić miejsce.
 == Czech
 PREPARE_PACKS = Připravit balíčky pro PS3
 ADD_MODS = Přidat mody
@@ -360,6 +368,7 @@ ADDING = PŘIDÁVÁNÍ
 ADDING_TEXT = Kopíruje se z USB disku.\nNech ho připojený, dokud to neskončí.
 ADDED = Přidáno: %d\nZapni je v seznamu.
 ADD_FAILED = Nepodařilo se přidat:\n%s
+FULL = Tyto mody zaplní paměť PS3.\nVypni své balíčky DynOS, uvolníš tak místo.
 == Russian
 PREPARE_PACKS = Подготовить паки для PS3
 ADD_MODS = Добавить моды
@@ -400,6 +409,7 @@ ADDING = ДОБАВЛЕНИЕ
 ADDING_TEXT = Копирование с USB-накопителя.\nНе отключайте его до завершения.
 ADDED = Добавлено: %d\nВключите их в списке.
 ADD_FAILED = Не удалось добавить:\n%s
+FULL = Эти моды заполняют память PS3.\nВыключите паки DynOS, чтобы освободить место.
 == Japanese
 PREPARE_PACKS = パックをPS3用に変換
 ADD_MODS = MODを追加
@@ -440,3 +450,4 @@ ADDING = 追加中
 ADDING_TEXT = USBメモリからコピーしています。\n完了するまで抜かないでください。
 ADDED = 追加しました: %d\n一覧で有効にしてください。
 ADD_FAILED = 追加できませんでした:\n%s
+FULL = このMODでPS3のメモリがいっぱいです。\nDynOSパックを無効にすると空きができます。

@@ -23,13 +23,7 @@ This is [sm64coopdx](https://github.com/coop-deluxe/sm64coopdx) v1.5.1, the onli
 ## What you need
 
 - A PlayStation 3 that can run homebrew, or [ARMSX3](https://github.com/ARMSX2/ARMSX3) on Android.
-- Your own copy of Super Mario 64, US version, as a `.z64` file. **The game is not included, and we can't help you find it.**
-
-<details>
-<summary>Is my file the right one?</summary>
-
-It has to be the unmodified US version in `.z64` format. Its MD5 is `20b854b239203baf6c961b850a4a51a2`.
-</details>
+- Your own copy of Super Mario 64, unmodified US version, as a `.z64` file. **The game is not included, and we can't help you find it.**
 
 ## Installation
 
@@ -103,4 +97,4 @@ PS3 port by [jpolo1224](https://github.com/jpolo1224).
 
 CoopNet is licensed under AGPL-3.0 and libjuice under MPL-2.0. Every other project above keeps its own license and copyright.
 
-This is a free fan project. It is not affiliated with or endorsed by Nintendo, Sony or the Coop Deluxe Team. Super Mario 64 and its characters belong to Nintendo.
+This is a free fan project. It is not affiliated with or endorsed by Nintendo, Sony or the Coop Deluxe Team.
