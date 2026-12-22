@@ -1,6 +1,5 @@
 // The PS3 side of coopdx's platform layer: window, sound, controller, clock and folders.
 // tools/patch-game.py makes the game use the structs below in place of its SDL ones.
-#include <lv2/sysfs.h>
 #include "tex_packs_menu.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -197,9 +196,9 @@ u32 ps3_free_memory(void) {
 
 uint64_t ps3_free_disk(const char *path) {
     (void) path; // everything of ours is on the one disk
-    u32 block = 0;
-    u64 blocks = 0;
-    return sysFsGetFreeSize("/dev_hdd0", &block, &blocks) ? 0 : block * blocks;
+    volatile u64 all = 0, ours = 0;
+    lv2syscall3(840, (u64) "/dev_hdd0", (u64) &all, (u64) &ours);
+    return (s32) p1 ? 0 : ours;
 }
 
 // Two lines for the player, shown once the menus are up

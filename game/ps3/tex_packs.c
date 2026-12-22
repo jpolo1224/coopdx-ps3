@@ -21,10 +21,6 @@ static void put32(uint8_t *p, uint32_t v) { put16(p, v >> 16); put16(p + 2, v); 
 
 // ---------------------------------------------------------------- converted pictures
 
-bool tex_ps3_is(const uint8_t *d, uint32_t size) {
-    return size > TEX_PS3_HEAD && !memcmp(d, "PS3T\1", 5) && be32(d + 16) == size - TEX_PS3_HEAD && d[6];
-}
-
 void tex_ps3_size(const uint8_t *d, int *w, int *h) { *w = d[12] << 8 | d[13]; *h = d[14] << 8 | d[15]; }
 
 uint8_t *tex_ps3_pixels(const uint8_t *d, int *width, int *height) {

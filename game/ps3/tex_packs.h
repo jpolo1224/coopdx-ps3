@@ -5,6 +5,7 @@
 #define TEX_PACKS_H
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -41,7 +42,10 @@ const char *tex_pack_file(const char *folder, const char *name, uint32_t size);
 
 // A converted picture, as it is in a file: 24 bytes, then the blocks of every level
 #define TEX_PS3_HEAD 24
-bool tex_ps3_is(const uint8_t *data, uint32_t size);
+static inline bool tex_ps3_is(const uint8_t *d, uint32_t size) {
+    return size > TEX_PS3_HEAD && !memcmp(d, "PS3T\1", 5) && d[6]
+        && ((uint32_t) d[16] << 24 | d[17] << 16 | d[18] << 8 | d[19]) == size - TEX_PS3_HEAD;
+}
 void tex_ps3_size(const uint8_t *data, int *width, int *height); // of the PNG it was
 uint8_t *tex_ps3_pixels(const uint8_t *data, int *width, int *height); // RGBA; free() it
 
