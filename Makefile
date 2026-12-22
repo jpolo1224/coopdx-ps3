@@ -20,7 +20,7 @@ CFLAGS		=	-O2 -g -Wall -Wno-unused-function -mcpu=cell $(MACHDEP) $(INCLUDE) $(D
 			-include $(CURDIR)/../ps3/compat/ps3compat.h
 CXXFLAGS	=	$(CFLAGS) -std=gnu++17 -include $(CURDIR)/../ps3/compat/ps3_mutex.hpp
 
-LDFLAGS		=	$(MACHDEP) -Wl,-Map,$(notdir $@).map
+LDFLAGS		=	$(MACHDEP) -Wl,-Map,$(notdir $@).map -Wl,--wrap=fopen
 
 LIBS		:=	-lnetctl -lnet -lsysmodule -lsysutil -lrt -llv2 -lm
 
