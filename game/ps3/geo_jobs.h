@@ -8,10 +8,11 @@
 #define GEO_POINT 24   // bytes of a Vtx, and of a point
 #define GEO_JOBS 4096  // in the ring, a power of two
 #define GEO_BATCH 32   // jobs the SPU takes at a time
+#define GEO_MOST 512   // points in a job, and in what the SPU takes at a time
 
 struct GeoJob {
     uint32_t from, to;      // addresses, both multiples of 8
-    uint16_t count, number; // points, at most 128; the block of constants they use
+    uint16_t count, number; // points, at most GEO_MOST; the block of constants they use
     uint32_t pad;
 };
 
@@ -49,6 +50,6 @@ bool geo_jobs_finished(uint32_t added); // whether that many are done
 void geo_jobs_kick(void);
 void geo_jobs_wait(void);   // until all are done
 void geo_jobs_stop(void);
-void geo_jobs_report(void); // a line in the log now and then
+void geo_jobs_frame(bool ended); // around a picture: a line in the log now and then
 #endif
 #endif

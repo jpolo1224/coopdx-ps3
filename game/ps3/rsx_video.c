@@ -205,7 +205,6 @@ void rsx_video_end_frame(void) {
     gcmSetWaitFlip(gRsx);
     sFlipPending = true;
     sBack ^= 1;
-    geo_jobs_report();
     sysUtilCheckCallback();
 }
 

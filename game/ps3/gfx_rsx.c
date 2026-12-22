@@ -607,6 +607,7 @@ static void gfx_rsx_on_resize(void) {}
 
 static void gfx_rsx_start_frame(void) {
     sFrame++;
+    geo_jobs_frame(false);
     free_old_textures(false);
     rsx_video_begin_frame();
     load_vertex_program();
@@ -642,7 +643,10 @@ static void gfx_rsx_start_frame(void) {
     sState.attr_mask = 0xFFFF;
 }
 
-static void gfx_rsx_end_frame(void) { geo_jobs_wait(); } // the game may change its points after this
+static void gfx_rsx_end_frame(void) {
+    geo_jobs_wait(); // the game may change its points after this
+    geo_jobs_frame(true);
+}
 static void gfx_rsx_finish_render(void) {}
 static const char *gfx_rsx_get_name(void) { return "RSX"; }
 static void gfx_rsx_shutdown(void) { rsx_video_finish(); geo_jobs_stop(); }

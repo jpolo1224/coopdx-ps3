@@ -50,7 +50,7 @@ static uint32_t nextSignal(void) {
     if (rnd(8) == 0) to = DST + rnd(1000) * 8 + rnd(2) * (4 << 20); // the other frame's half, or a gap
     int n = rnd(10) == 0 ? GEO_JOBS - 1 : rnd(300) + 1; if (rnd(20) == 0) return added; // told twice
     for (int i = 0; i < n; i++) {
-        uint32_t count = rnd(6) == 0 ? 1 : rnd(64) + 1; if (rnd(500) == 0) count = 128;
+        uint32_t count = rnd(6) == 0 ? 1 : rnd(64) + 1; if (rnd(20) == 0) count = rnd(3) ? rnd(GEO_MOST) + 1 : GEO_MOST;
         if (to + count * 24 > DST + (12 << 20) - 4096) to = DST;
         if (rnd(300) == 0) to += 8 * (rnd(4) + 1); // a job the PPU did itself
         struct GeoJob *j = &ring[added % GEO_JOBS];

@@ -6,7 +6,7 @@
 #endif
 #include "../game/ps3/geo_jobs.h"
 
-#define POINTS 512 // in a batch
+#define POINTS GEO_MOST
 #define GET 1      // tags; the two halves of the buffers take turns, so this one and the next
 #define PUT 3
 #define DONE 5
