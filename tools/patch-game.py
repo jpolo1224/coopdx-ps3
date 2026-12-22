@@ -1053,8 +1053,8 @@ void smlua_anim_util_set_animation(struct Object *obj, const char *name) {
 """))
 
 # Leaving a lobby: coopdx forgets the custom characters of its mods without freeing them, and frees only the
-# shell of custom levels. A big lobby left 32 MB behind. What is still on screen for a moment is freed
-# three seconds later, when the level has been loaded again.
+# shell of custom levels. A big lobby left 32 MB behind. It is freed three pictures after the level behind
+# the menu has been loaded again without the mods, when nothing can be using it any more.
 edit("data/dynos.cpp.h", ("void DynOS_Gfx_Free(GfxData *aGfxData);\n", "void DynOS_Gfx_Free(GfxData *aGfxData);\nvoid DynOS_Gfx_FreeLater(GfxData *aGfxData);\n"))
 edit("data/dynos_main.cpp",
      ("void DynOS_Mod_Update() {\n", """static std::vector<std::pair<GfxData *, int>> sDynosFreeLater;
@@ -1062,13 +1062,18 @@ extern "C" void gfx_texture_cache_forget(void);
 extern "C" void ps3_log_memory(const char *when);
 
 void DynOS_Gfx_FreeLater(GfxData *aGfxData) {
-    if (aGfxData) { sDynosFreeLater.push_back({ aGfxData, 90 }); }
+    if (aGfxData) { sDynosFreeLater.push_back({ aGfxData, 0 }); }
+}
+
+// A level is being loaded, and the one before it is gone
+extern "C" void dynos_level_gone(void) {
+    for (auto &_Later : sDynosFreeLater) { if (!_Later.second) { _Later.second = 3; } }
 }
 
 static void DynOS_Gfx_FreeNow() {
     size_t _Kept = 0, _Count = sDynosFreeLater.size();
     for (auto &_Later : sDynosFreeLater) {
-        if (--_Later.second > 0) { sDynosFreeLater[_Kept++] = _Later; } else { DynOS_Gfx_Free(_Later.first); }
+        if (!_Later.second || --_Later.second > 0) { sDynosFreeLater[_Kept++] = _Later; } else { DynOS_Gfx_Free(_Later.first); }
     }
     if (_Kept == _Count) { return; }
     sDynosFreeLater.resize(_Kept);
@@ -1078,7 +1083,17 @@ static void DynOS_Gfx_FreeNow() {
 
 void DynOS_Mod_Update() {
     if (!sDynosFreeLater.empty()) { DynOS_Gfx_FreeNow(); }
-"""))
+"""),
+     ("        DynOS_Gfx_ModShutdown();\n", """        DynOS_Gfx_ModShutdown();
+        // the level behind the menu may have been loaded with the mods still there
+        if (gNetworkType == NT_NONE && gChangeLevel == -1 && !sDynosFreeLater.empty()) {
+            gChangeLevel = gCurrLevelNum > 0 && gCurrLevelNum < LEVEL_COUNT ? gCurrLevelNum : LEVEL_CASTLE_GROUNDS;
+        }
+"""),
+     ('#include "level_commands.h"\n', '#include "level_commands.h"\n#include "game/area.h"\n#include "level_table.h"\n#include "pc/network/network.h"\n'))
+edit("src/engine/level_script.c", ("    // free models stored in dynos\n    dynos_model_clear_pool(MODEL_POOL_LEVEL);\n", "    // free models stored in dynos\n    dynos_model_clear_pool(MODEL_POOL_LEVEL);\n    extern void dynos_level_gone(void);\n    dynos_level_gone();\n"))
+# These belong to the level they came with, which frees them.
+edit("data/dynos_mgr_movtexqc.cpp", ("    for (auto &registered : _DynosRegisteredMovtexQCs) {\n        Delete(registered.dataNode);\n    }\n", ""))
 edit("data/dynos_mgr_actor.cpp",
      ("""        DynOS_Actor_Invalid(pair.second, MOD_PACK_INDEX);
     }
