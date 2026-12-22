@@ -27,3 +27,4 @@ sound-*
 *.pcm
 snd/
 build-tex/
+.DS_Store

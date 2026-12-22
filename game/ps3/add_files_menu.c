@@ -55,11 +55,11 @@ static void on_add(struct DjuiBase *caller) {
     sFinished = false;
     sNow = sAdded = sFailed = 0;
     sPart = sProgress = 0;
-    if (sysThreadCreate(&id, copy_all, NULL, 1500, 0x20000, 0, (char *) "adding files")) return;
+    if (sysThreadCreate(&id, copy_all, NULL, 1500, 0x20000, 0, (char *) "adding files")) { printf("add: no thread\n"); return; }
     sBusy = true;
-    struct DjuiThreePanel *panel = djui_panel_menu_create("ADDING", false);
+    struct DjuiThreePanel *panel = djui_panel_menu_create(DLANG(PS3, ADDING), false);
     struct DjuiBase *body = djui_three_panel_get_body(panel);
-    tex_packs_menu_text(body, "Copying from the USB drive.\nPlease leave it in until this is done.");
+    tex_packs_menu_text(body, DLANG(PS3, ADDING_TEXT));
     djui_progress_bar_create(body, &sProgress, 0.0f, 1.0f, false);
     djui_panel_add(caller, panel, NULL);
     gDjuiPanelDisableBack = true;
@@ -73,9 +73,10 @@ void add_files_update(void) {
     if (!sFinished) return;
     sBusy = false;
     gDjuiPanelDisableBack = false;
-    char message[256];
-    if (sFailed) snprintf(message, sizeof(message), "\\#ffa0a0\\Could not add everything\n\\#dcdcdc\\%s%s", sFirstFailed, sFailed > 1 ? " and more" : "");
-    else snprintf(message, sizeof(message), sAdded == 1 ? "\\#a0ffa0\\Added.\n\\#dcdcdc\\Turn it on in the list." : "\\#a0ffa0\\Added %d.\n\\#dcdcdc\\Turn them on in the list.", sAdded);
+    char message[512];
+    int n = snprintf(message, sizeof(message), sFailed ? "\\#ffa0a0\\" : "\\#a0ffa0\\");
+    if (sFailed) snprintf(message + n, sizeof(message) - n, DLANG(PS3, ADD_FAILED), sFirstFailed);
+    else snprintf(message + n, sizeof(message) - n, DLANG(PS3, ADDED), sAdded);
     mods_refresh_local();
     dynos_gfx_init();
     // the lists behind this menu are out of date: open them anew
@@ -94,31 +95,30 @@ void add_files_update(void) {
 
 static void on_again(struct DjuiBase *caller) {
     if (add_files_find("/dev_usb00", sItems, ADD_MOST)) show(caller);
-    else djui_popup_create("Nothing to add was found.", 1);
+    else djui_popup_create(DLANG(PS3, NOTHING), 1);
 }
 
 static void show(struct DjuiBase *caller) {
-    static const char *kind[] = { "mod", "DynOS pack", "palette", "zip" };
-    char message[512];
+    const char *kind[] = { DLANG(PS3, MOD), DLANG(PS3, PACK), DLANG(PS3, PALETTE), "zip" };
+    char message[1024];
     sCount = add_files_find("/dev_usb00", sItems, ADD_MOST);
-    struct DjuiThreePanel *panel = djui_panel_menu_create(sPacks ? "ADD PACKS" : "ADD MODS", false);
+    struct DjuiThreePanel *panel = djui_panel_menu_create(sPacks ? DLANG(PS3, TITLE_PACKS) : DLANG(PS3, TITLE_MODS), false);
     struct DjuiBase *body = djui_three_panel_get_body(panel);
     panel->temporary = true;
     if (sCount) {
-        tex_packs_menu_text(body, "Found on the USB drive. What is already installed is replaced.");
+        tex_packs_menu_text(body, DLANG(PS3, FOUND));
         struct DjuiPaginated *pages = djui_paginated_create(body, 8);
         for (int i = 0; i < sCount; i++) {
             snprintf(message, sizeof(message), "%s \\#a0a0a0\\(%s)", sItems[i].name, kind[sItems[i].kind]);
             djui_checkbox_create(&pages->layout->base, message, &sItems[i].wanted, NULL);
         }
         djui_paginated_calculate_height(pages);
-        djui_button_create(body, "Add", DJUI_BUTTON_STYLE_NORMAL, on_add);
+        djui_button_create(body, DLANG(PS3, ADD), DJUI_BUTTON_STYLE_NORMAL, on_add);
     } else {
-        snprintf(message, sizeof(message), "%s\n\nOn a USB drive, make a folder named coopdx and put them in it, as zip files or folders. Plug it in and choose Look Again.\n\n"
-                 "You can also copy them yourself, as folders, to\ndev_hdd0/game/COOPDX001/USRDIR/user/%s",
-                 sPacks ? "Add DynOS packs from a USB drive." : "Add mods from a USB drive.\nYou can find them at mods.sm64coopdx.com.", sPacks ? "dynos/packs" : "mods");
+        int n = snprintf(message, sizeof(message), "%s\n\n%s\n\n", sPacks ? DLANG(PS3, HOW_PACKS) : DLANG(PS3, HOW_MODS), DLANG(PS3, HOW));
+        if (n < (int) sizeof(message)) snprintf(message + n, sizeof(message) - n, DLANG(PS3, YOURSELF), sPacks ? "dev_hdd0/game/COOPDX001/USRDIR/user/dynos/packs" : "dev_hdd0/game/COOPDX001/USRDIR/user/mods");
         tex_packs_menu_text(body, message);
-        djui_button_create(body, "Look Again", DJUI_BUTTON_STYLE_NORMAL, on_again);
+        djui_button_create(body, DLANG(PS3, LOOK), DJUI_BUTTON_STYLE_NORMAL, on_again);
     }
     djui_button_create(body, DLANG(MENU, BACK), DJUI_BUTTON_STYLE_BACK, djui_panel_menu_back);
     djui_panel_add(caller, panel, NULL);
@@ -126,7 +126,7 @@ static void show(struct DjuiBase *caller) {
 
 void add_files_menu_mods(struct DjuiBase *caller) { sPacks = false; show(caller); }
 void add_files_menu_packs(struct DjuiBase *caller) {
-    if (tex_packs_menu_busy()) { djui_popup_create("A pack is still being prepared.", 1); return; }
+    if (tex_packs_menu_busy()) { djui_popup_create(DLANG(PS3, BUSY), 1); return; }
     sPacks = true;
     show(caller);
 }

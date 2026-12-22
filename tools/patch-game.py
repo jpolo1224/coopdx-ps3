@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # PS3 edits to a coopdx checkout. Each must match exactly once, so an upstream change stops the build.
-import sys, pathlib
+import os, sys, pathlib
 root = pathlib.Path(sys.argv[1])
 
 def edit(name, *pairs):
@@ -687,11 +687,11 @@ void djui_panel_dynos_create(struct DjuiBase* caller) {
     gDjuiInPlayerMenu = true;
 """),
      ("    gDjuiInPlayerMenu = false;\n", "    gDjuiInPlayerMenu = false;\n    sDynosLayout = NULL;\n"),
-     ("            struct DjuiRect* rect1 = djui_rect_container_create(body, 45);\n", """            struct DjuiButton* prepare = djui_button_create(body, "Prepare Packs for PS3", DJUI_BUTTON_STYLE_NORMAL, tex_packs_menu_prepare);
+     ("            struct DjuiRect* rect1 = djui_rect_container_create(body, 45);\n", """            struct DjuiButton* prepare = djui_button_create(body, DLANG(PS3, PREPARE_PACKS), DJUI_BUTTON_STYLE_NORMAL, tex_packs_menu_prepare);
             djui_base_set_size(&prepare->base, 1.0f, 45);
             struct DjuiRect* rect1 = djui_rect_container_create(body, 45);
 """),
-     ("djui_button_create(body, DLANG(DYNOS, OPEN_DYNOS_FOLDER), DJUI_BUTTON_STYLE_NORMAL, djui_panel_dynos_open_folder);", "djui_button_create(body, \"Add Packs\", DJUI_BUTTON_STYLE_NORMAL, add_files_menu_packs);"),
+     ("djui_button_create(body, DLANG(DYNOS, OPEN_DYNOS_FOLDER), DJUI_BUTTON_STYLE_NORMAL, djui_panel_dynos_open_folder);", "djui_button_create(body, DLANG(PS3, ADD_PACKS), DJUI_BUTTON_STYLE_NORMAL, add_files_menu_packs);"),
      ("static void djui_panel_dynos_open_folder(UNUSED struct DjuiBase* caller) {\n    open_folder(fs_get_write_path(\"/dynos\"));\n}\n", ""))
 edit("src/pc/djui/djui_panel_host_mods.c",
      ('#include "djui.h"\n', '#include "djui.h"\n#include "add_files.h"\n'),
@@ -699,7 +699,7 @@ edit("src/pc/djui/djui_panel_host_mods.c",
                 struct DjuiButton* button2 = djui_button_right_create(&rect2->base, DLANG(HOST_MODS, OPEN_MOD_FOLDER), DJUI_BUTTON_STYLE_NORMAL, djui_mod_folder_open);
                 djui_base_set_size(&button1->base, 0.485f, 45);
                 djui_base_set_size(&button2->base, 0.485f, 45);
-""", """                struct DjuiButton* button1 = djui_button_create(&rect2->base, "Add Mods", DJUI_BUTTON_STYLE_NORMAL, add_files_menu_mods);
+""", """                struct DjuiButton* button1 = djui_button_create(&rect2->base, DLANG(PS3, ADD_MODS), DJUI_BUTTON_STYLE_NORMAL, add_files_menu_mods);
                 djui_base_set_size(&button1->base, 1.0f, 45);
 """),
      ('static void djui_mod_website_open(UNUSED struct DjuiBase* caller) {\n    open_url("https://mods.sm64coopdx.com/mods/");\n}\n\nstatic void djui_mod_folder_open(UNUSED struct DjuiBase* caller) {\n    open_folder(fs_get_write_path("/mods"));\n}\n\n', ""))
@@ -772,6 +772,29 @@ edit("src/pc/rom_checker.cpp",
     }
 """),
      ("inline static void rename_tmp_folder() {\n", 'extern "C" void ps3_keep_rom(char *name, int room);\n\ninline static void rename_tmp_folder() {\n'))
+
+# The texts of the port's own menus, in every language
+import re
+texts, lang = {}, None
+for line in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../game/ps3/lang.txt"), encoding="utf-8"):
+    line = line.rstrip("\n")
+    if line.startswith("== "): lang = texts.setdefault(line[3:], {})
+    elif line and line[0] != "#":
+        key, text = line.split(" = ", 1)
+        assert key not in lang, key
+        lang[key] = text
+shown = set(re.findall(r'\{ *"([^"]+)"', "".join(open(os.path.join(root, "src/pc/djui", f), encoding="utf-8").read() for f in ("djui_unicode.c", "jp_glyphs.h"))))
+for name in sorted(f[:-4] for f in os.listdir(os.path.join(root, "lang")) if f.endswith(".ini")):
+    t = texts[name]
+    assert list(t) == list(texts["English"]), name + ": not the same keys as English"
+    for key, text in t.items():
+        assert re.findall("%.", text) == re.findall("%.", texts["English"][key]), name + " " + key + ": other placeholders"
+        lost = sorted({c for c in text if ord(c) > 126 and c not in shown})
+        assert not lost, name + " " + key + ": the font lacks " + " ".join(lost)
+    path = os.path.join(root, "lang", name + ".ini")
+    was = open(path, encoding="utf-8", newline="").read().split("\n\n[PS3]\n")[0].rstrip()
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(was + "\n\n[PS3]\n" + "".join('%s = "%s"\n' % (k, v.replace('"', '\\"')) for k, v in t.items()))
 
 done.touch()
 print("patch-game: ok")

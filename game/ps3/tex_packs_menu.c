@@ -42,10 +42,10 @@ void tex_packs_menu_text(struct DjuiBase *body, const char *message) {
 }
 
 static void show_progress(struct DjuiBase *caller) {
-    char message[256];
-    struct DjuiThreePanel *panel = djui_panel_menu_create("PREPARING", false);
+    char message[512];
+    struct DjuiThreePanel *panel = djui_panel_menu_create(DLANG(PS3, PREPARING), false);
     struct DjuiBase *body = djui_three_panel_get_body(panel);
-    snprintf(message, sizeof(message), "%s\n\nYou can go back while this runs.\nIf you close the game, it carries on from here next time.", sName);
+    snprintf(message, sizeof(message), DLANG(PS3, PREPARING_TEXT), sName);
     tex_packs_menu_text(body, message);
     djui_progress_bar_create(body, &sProgress, 0.0f, 1.0f, false);
     djui_button_create(body, DLANG(MENU, BACK), DJUI_BUTTON_STYLE_BACK, djui_panel_menu_back);
@@ -56,7 +56,7 @@ static void start(struct DjuiBase *caller, bool replace) {
     if (sRunning) return;
     sProgress = 0;
     if (!tex_pack_convert(dynos_pack_get_path(sPack), replace)) {
-        djui_popup_create("The pack could not be prepared.\nIt is used as it is.", 2);
+        djui_popup_create(DLANG(PS3, NOT_PREPARED), 2);
         turn_on();
         djui_panel_menu_back(caller);
         return;
@@ -69,10 +69,10 @@ static void on_keep(struct DjuiBase *caller) { start(caller, false); }
 static void on_replace_sure(struct DjuiBase *caller) { start(caller, true); }
 
 static void on_replace(struct DjuiBase *caller) {
-    struct DjuiThreePanel *panel = djui_panel_menu_create("ARE YOU SURE?", false);
+    struct DjuiThreePanel *panel = djui_panel_menu_create(DLANG(PS3, SURE), false);
     struct DjuiBase *body = djui_three_panel_get_body(panel);
     panel->temporary = true;
-    tex_packs_menu_text(body, "The original pictures are removed from this pack once all of them are converted.\n\nTo get them back, you would have to install the pack again.");
+    tex_packs_menu_text(body, DLANG(PS3, SURE_TEXT));
     djui_button_create(body, DLANG(MENU, NO), DJUI_BUTTON_STYLE_BACK, djui_panel_menu_back);
     djui_button_create(body, DLANG(MENU, YES), DJUI_BUTTON_STYLE_NORMAL, on_replace_sure);
     djui_panel_add(caller, panel, NULL);
@@ -85,7 +85,7 @@ static void on_later(struct DjuiBase *caller) {
 }
 
 static bool ask(struct DjuiBase *caller, int pack, bool on) {
-    char need[32], room[32], extra[80], message[512];
+    char need[32], room[32], extra[256], message[1024];
     sPack = pack;
     sTurnOn = on;
     snprintf(sName, sizeof(sName), "%s", dynos_pack_get_name(pack));
@@ -93,19 +93,19 @@ static bool ask(struct DjuiBase *caller, int pack, bool on) {
     if (!sSize.pictures) return false;
     bool fits = sSize.room > sSize.copy + (32 << 20);
     megabytes(need, sizeof(need), sSize.copy);
-    if (sSize.room == PS3_DISK_UNKNOWN) snprintf(extra, sizeof(extra), "up to %s", need);
-    else { megabytes(room, sizeof(room), sSize.room); snprintf(extra, sizeof(extra), "up to %s (%s free)", need, room); }
-    struct DjuiThreePanel *panel = djui_panel_menu_create("PREPARE PACK", false);
+    if (sSize.room == PS3_DISK_UNKNOWN) snprintf(extra, sizeof(extra), DLANG(PS3, SPACE), need);
+    else { megabytes(room, sizeof(room), sSize.room); snprintf(extra, sizeof(extra), DLANG(PS3, SPACE_FREE), need, room); }
+    struct DjuiThreePanel *panel = djui_panel_menu_create(DLANG(PS3, PREPARE), false);
     struct DjuiBase *body = djui_three_panel_get_body(panel);
-    snprintf(message, sizeof(message), "Prepare \"%s\" for PS3?\n\nIt will load faster and use less memory. This is only needed once.\n\nExtra space needed: %s%s",
-             sName, extra, fits ? "" : "\n\n\\#ffa0a0\\There is not enough free space.");
+    int n = snprintf(message, sizeof(message), DLANG(PS3, PREPARE_TEXT), sName);
+    if (n < (int) sizeof(message)) snprintf(message + n, sizeof(message) - n, "\n\n%s%s%s", extra, fits ? "" : "\n\n\\#ffa0a0\\", fits ? "" : DLANG(PS3, NO_SPACE));
     panel->temporary = true; // going back from the progress leads to the packs, not here
     tex_packs_menu_text(body, message);
     if (fits) {
-        djui_button_create(body, "Convert and keep the original", DJUI_BUTTON_STYLE_NORMAL, on_keep);
-        djui_button_create(body, "Convert and delete the original", DJUI_BUTTON_STYLE_NORMAL, on_replace);
+        djui_button_create(body, DLANG(PS3, KEEP), DJUI_BUTTON_STYLE_NORMAL, on_keep);
+        djui_button_create(body, DLANG(PS3, REPLACE), DJUI_BUTTON_STYLE_NORMAL, on_replace);
     }
-    djui_button_create(body, "Not now", DJUI_BUTTON_STYLE_BACK, on_later);
+    djui_button_create(body, DLANG(PS3, LATER), DJUI_BUTTON_STYLE_BACK, on_later);
     djui_panel_add(caller, panel, NULL);
     return true;
 }
@@ -125,7 +125,7 @@ void tex_packs_menu_prepare(struct DjuiBase *caller) {
         if (!dynos_pack_get_enabled(i)) { off++; continue; }
         if (ask(caller, i, false)) return;
     }
-    djui_popup_create(off ? "Turn on a pack to prepare it." : "Every pack is ready.", 1);
+    djui_popup_create(off ? DLANG(PS3, TURN_ON_FIRST) : DLANG(PS3, ALL_READY), 1);
 }
 
 void tex_packs_update(void) {
@@ -134,9 +134,9 @@ void tex_packs_update(void) {
     sProgress = tex_pack_progress();
     if (more) return;
     sRunning = false;
-    char message[256];
-    if (tex_pack_failed()) snprintf(message, sizeof(message), "%s:\nsome pictures could not be prepared.", sName);
-    else snprintf(message, sizeof(message), sTurnOn ? "%s\nis ready." : "%s\nis ready. It is used from the next start.", sName);
+    char message[512];
+    if (tex_pack_failed()) snprintf(message, sizeof(message), DLANG(PS3, SOME_FAILED), sName);
+    else snprintf(message, sizeof(message), sTurnOn ? DLANG(PS3, READY) : DLANG(PS3, READY_NEXT), sName);
     turn_on();
     if (gDjuiRoot) djui_popup_create(message, 2);
 }
