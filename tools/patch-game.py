@@ -997,14 +997,19 @@ static int smlua_load_script_now(struct Mod* mod, struct ModFile* file, u16 remo
 
     rc = luaL_loadbuffer(L, buffer, length, file->cachedPath);
 """, """    buffer->file = f;
+    extern f64 gLoadTime[4];
+    extern f64 clock_elapsed_f64(void);
+    f64 start = clock_elapsed_f64();
     rc = lua_load(L, smlua_read_script, buffer, file->cachedPath, NULL);
+    f64 reading = clock_elapsed_f64() - start;
+    gLoadTime[2] += reading;
     f_close(f);
     f_delete(f);
 """),
      ("            lua_settop(L, 0);\n        }\n        gLuaActiveMod = NULL;\n", "            lua_settop(L, 0);\n        }\n        lua_gc(L, LUA_GCCOLLECT, 0);\n        gLuaActiveMod = NULL;\n"),
      # While a script loads, Lua clears away what is no longer used much sooner: a character pack with 500
      # animations then needs 49 MB instead of 133 MB, in the same time.
-     ("        LOG_LUA(\"Failed to execute lua script '%s'.\", file->cachedPath);\n    }\n", "        LOG_LUA(\"Failed to execute lua script '%s'.\", file->cachedPath);\n        if (rc == LUA_ERRMEM) { printf(\"mods: no memory left for this script, %u MB free\\n\", ps3_free_memory() >> 20); }\n    }\n"),
+     ("    rc = smlua_pcall(L, 0, 1, 0);\n    if (rc != LUA_OK) {\n        LOG_LUA(\"Failed to execute lua script '%s'.\", file->cachedPath);\n    }\n", "    start = clock_elapsed_f64();\n    rc = smlua_pcall(L, 0, 1, 0);\n    f64 running = clock_elapsed_f64() - start;\n    gLoadTime[3] += running;\n    if (reading + running > .3) { printf(\"load: %.1f s to read, %.1f s to run %s/%s\\n\", reading, running, mod->relativePath, file->relativePath); }\n    if (rc != LUA_OK) {\n        LOG_LUA(\"Failed to execute lua script '%s'.\", file->cachedPath);\n        if (rc == LUA_ERRMEM) { printf(\"mods: no memory left for this script, %u MB free\\n\", ps3_free_memory() >> 20); }\n    }\n"),
      ("void smlua_init(void) {\n", """static void smlua_loading_hook(UNUSED lua_State *L, UNUSED lua_Debug *ar) { network_still_loading(); }
 
 int smlua_load_script(struct Mod* mod, struct ModFile* file, u16 remoteIndex, bool isModInit) {
@@ -1036,6 +1041,9 @@ void smlua_init(void) {
     extern void ps3_notice(const char *message);
     extern void ps3_log_memory(const char *when);
     ps3_log_memory("mods loaded");
+    extern f64 gLoadTime[4];
+    printf("load: %.1f s checking files, %.1f s models and pictures, %.1f s reading scripts, %.1f s running them\\n", gLoadTime[0], gLoadTime[1], gLoadTime[2], gLoadTime[3]);
+    memset(gLoadTime, 0, sizeof(gLoadTime));
     printf("mods: loaded, %u MB free, Lua uses %d MB\\n", ps3_free_memory() >> 20, lua_gc(L, LUA_GCCOUNT, 0) >> 10);
     if (ps3_free_memory() < 12 * 1024 * 1024) { ps3_notice(DLANG(PS3, FULL)); }
 """))
@@ -1134,6 +1142,31 @@ edit("src/pc/network/network_player.c",
      ("        } else {\n            network_shutdown(true, false, true, false);\n", '        } else {\n            printf("closed: the host left\\n");\n            network_shutdown(true, false, true, false);\n'))
 edit("src/pc/network/coopnet/coopnet.c",
      ("    if (lobbyId == sLocalLobbyId && userId == coopnet_get_local_user_id()) {\n        network_shutdown", '    if (lobbyId == sLocalLobbyId && userId == coopnet_get_local_user_id()) {\n        printf("closed: CoopNet took us out of the lobby\\n");\n        network_shutdown'))
+
+# Every file of every mod has room for a path of 4096 letters: 10 MB with a dozen mods. A PS3 path ends at 1024.
+edit("src/pc/platform.h", ("#define SYS_MAX_PATH 4096\n", "#define SYS_MAX_PATH 1024\n"))
+edit("src/pc/mods/mod_cache.c",
+     ("""    normalize_path(modFilePath);
+    file->cachedPath = strdup(modFilePath);
+
+    // hash and cache
+""", """    normalize_path(modFilePath);
+    if (file->cachedPath) { free(file->cachedPath); }
+    file->cachedPath = strdup(modFilePath);
+
+    // hash and cache
+"""),
+     ("void mod_cache_md5(const char* inPath, u8* outDataPath) {\n", """// How long each part of loading the mods took: checking files, models and pictures, reading scripts, running them
+f64 gLoadTime[4] = { 0 };
+extern f64 clock_elapsed_f64(void);
+
+void mod_cache_md5(const char* inPath, u8* outDataPath) {
+    f64 start = clock_elapsed_f64();
+"""),
+     ("    MD5_Final(outDataPath, &ctx);\n", "    MD5_Final(outDataPath, &ctx);\n    gLoadTime[0] += clock_elapsed_f64() - start;\n"))
+edit("src/pc/mods/mods.c",
+     ("void mods_activate(struct Mods* mods) {\n", "void mods_activate(struct Mods* mods) {\n    extern f64 gLoadTime[4];\n    extern f64 clock_elapsed_f64(void);\n    f64 start = clock_elapsed_f64(), hashing = gLoadTime[0];\n"),
+     ("    mod_cache_save();\n}\n\nstatic void mods_sort", "    mod_cache_save();\n    gLoadTime[1] += clock_elapsed_f64() - start - (gLoadTime[0] - hashing);\n}\n\nstatic void mods_sort"))
 
 # Loading big mods can take longer than the 15 seconds after which a host drops a silent player.
 edit("src/pc/network/packets/packet_join.c",
