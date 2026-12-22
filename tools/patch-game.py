@@ -1161,8 +1161,83 @@ void djui_panel_join_message_cancel("""))
 edit("src/pc/network/packets/packet_join.c",
      ("    LOG_INFO(\"sending join request\");\n", "    LOG_INFO(\"sending join request\");\n    extern void djui_panel_join_message_loading(void);\n    if (gRemoteMods.entryCount > 0) { djui_panel_join_message_loading(); }\n"))
 
+# Every piece of a model had 256 bytes set aside for its name: 5 MB with a few big mods
+edit("data/dynos.cpp.h", ("template <typename T>\nstruct DataNode : NoCopy {\n    String mName;\n", """class NodeName : NoCopy {
+    char *mText = NULL;
+    void Set(const char *aText) { char *_Old = mText; mText = (aText && *aText) ? strdup(aText) : NULL; free(_Old); }
+public:
+    ~NodeName() { free(mText); }
+    inline const char *begin() const { return mText ? mText : ""; }
+    inline s32 Length() const { return (s32) strlen(begin()); }
+    inline bool Empty() const { return !mText; }
+    inline operator String() const { return String(begin()); }
+    inline void operator=(const String &aOther) { Set(aOther.begin()); }
+    inline void operator=(const char *aText) { Set(String(aText).begin()); }
+    inline bool operator==(const String &aOther) const { return !strcmp(begin(), aOther.begin()); }
+    inline bool operator==(const char *aText) const { return !strcmp(begin(), aText); }
+    inline bool operator!=(const String &aOther) const { return strcmp(begin(), aOther.begin()); }
+    inline s32 Find(const char *aText) const { const char *_At = strstr(begin(), aText); return _At ? (s32) (_At - begin()) : -1; }
+    void Read(BinFile *aFile) { String _Name; _Name.Read(aFile); Set(_Name.begin()); }
+    void Write(BinFile *aFile) const { String(begin()).Write(aFile); }
+};
+
+template <typename T>
+struct DataNode : NoCopy {
+    NodeName mName;
+"""))
+edit("data/dynos_bin_read.cpp", ("const String &aName, String *&aDataName,", "const String &aName, NodeName *&aDataName,"), ("    String* pDataName = NULL;", "    NodeName* pDataName = NULL;"))
+
 # Every file of every mod has room for a path of 4096 letters: 10 MB with a dozen mods. A PS3 path ends at 1024.
 edit("src/pc/platform.h", ("#define SYS_MAX_PATH 4096\n", "#define SYS_MAX_PATH 1024\n"))
+# A file's path takes only the room it needs. The host sends how long a path is: that is never trusted.
+edit("src/pc/mods/mod.h", ("struct ModFile {\n    char relativePath[SYS_MAX_PATH];\n", "struct ModFile {\n    char* relativePath;\n"),
+     ("size_t mod_get_lua_size(", "void mod_free_files(struct Mod* mod);\nsize_t mod_get_lua_size("))
+s = (root / "src/pc/mods/mod.c").read_text()
+a = "    if (mod->files != NULL) {\n        free(mod->files);\n        mod->files = NULL;\n    }\n"
+assert s.count(a) == 2
+s = s.replace(a, "    mod_free_files(mod);\n")
+for old, new in [
+    ("static struct ModFile* mod_allocate_file(", """void mod_free_files(struct Mod* mod) {
+    if (!mod->files) { return; }
+    for (int i = 0; i < mod->fileCount; i++) { free(mod->files[i].relativePath); }
+    free(mod->files);
+    mod->files = NULL;
+}
+
+static struct ModFile* mod_allocate_file("""),
+    ("""    if (snprintf(file->relativePath, SYS_MAX_PATH - 1, "%s", normPath) < 0) {\n""", "    file->relativePath = strdup(normPath);\n    if (!file->relativePath) {\n        mod->fileCount--;\n")]:
+    assert s.count(old) == 1, old
+    s = s.replace(old, new)
+s = s.replace("void mod_clear(struct Mod* mod) {", "void mod_free_files(struct Mod* mod);\nvoid mod_clear(struct Mod* mod) {", 1)
+(root / "src/pc/mods/mod.c").write_text(s)
+edit("src/pc/network/packets/packet_mod_list.c",
+     ("    packet_read(p, mod->relativePath, relativePathLength * sizeof(u8));\n", """    if (relativePathLength >= SYS_MAX_PATH) {
+        LOG_ERROR("Received mod path with invalid length!");
+        return;
+    }
+    packet_read(p, mod->relativePath, relativePathLength * sizeof(u8));
+    mod->relativePath[relativePathLength] = 0;
+"""),
+     ("""        LOG_ERROR("Failed to allocate mod files!");
+        return;
+    }
+""", """        LOG_ERROR("Failed to allocate mod files!");
+        mod->fileCount = 0;
+        return;
+    }
+    for (int i = 0; i < mod->fileCount; i++) { mod->files[i].relativePath = strdup(""); }
+"""),
+     ("    packet_read(p, file->relativePath, relativePathLength * sizeof(u8));\n", """    if (relativePathLength >= SYS_MAX_PATH) {
+        LOG_ERROR("Received file path with invalid length!");
+        return;
+    }
+    char relativePath[SYS_MAX_PATH] = { 0 };
+    packet_read(p, relativePath, relativePathLength * sizeof(u8));
+    char* path = strdup(relativePath);
+    if (!path) { return; }
+    free(file->relativePath);
+    file->relativePath = path;
+"""))
 edit("src/pc/mods/mod_cache.c",
      ("""    normalize_path(modFilePath);
     file->cachedPath = strdup(modFilePath);
