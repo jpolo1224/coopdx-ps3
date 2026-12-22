@@ -22,3 +22,7 @@ void mtxf_mul(float out[4][4], float a[4][4], float b[4][4]) {
     for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) { r[i][j] = 0; for (int k = 0; k < 4; k++) r[i][j] += a[i][k] * b[k][j]; }
     for (int i = 0; i < 16; i++) out[0][i] = r[0][i];
 }
+
+#include <stdbool.h>
+#include <stdint.h>
+bool gfx_rsx_texture_gone(uint32_t id) { (void) id; return false; }

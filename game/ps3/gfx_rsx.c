@@ -49,6 +49,8 @@ struct Texture {
     gcmTexture tex;
     uint8_t wrap_s, wrap_t;
     bool linear;
+    bool gone;            // its memory went to another one: load it again before drawing
+    uint32_t bytes, used; // used: the last frame it was drawn in, or found no room
 };
 
 static struct ShaderProgram sPrograms[CC_MAX_SHADERS];
@@ -307,6 +309,58 @@ static void retire_texture(void *data) { // the GPU may not have drawn with it y
     sOldHead = next;
 }
 
+static uint32_t sTextureBytes, sTextureLimit; // a limit is only set to test what happens without room
+
+static void drop_texture_data(struct Texture *t) {
+    retire_texture(t->data);
+    t->data = NULL;
+    sTextureBytes -= t->bytes;
+}
+
+// Frees at least this much, starting with what has not been drawn for longest; false if nothing is left
+static bool drop_oldest(uint32_t bytes) {
+    uint32_t freed = 0, count = 0;
+    while (freed < bytes) {
+        struct Texture *oldest = NULL;
+        for (uint32_t i = 0; i < sNumTextures; i++) {
+            struct Texture *t = &sTextures[i];
+            if (!t->data || (int) i == sBound[0] || (int) i == sBound[1]) continue;
+            if (!oldest || sFrame - t->used > sFrame - oldest->used) oldest = t;
+        }
+        if (!oldest) break;
+        drop_texture_data(oldest);
+        oldest->gone = true;
+        freed += oldest->bytes;
+        count++;
+    }
+    if (count) printf("rsx: dropped %u textures, %u KB, %u KB in use\n", count, freed >> 10, sTextureBytes >> 10);
+    rsx_video_finish();
+    free_old_textures(true);
+    return count > 0;
+}
+
+// Memory for a texture's new contents, at the cost of older ones when there is no more
+static bool texture_room(struct Texture *t, uint32_t bytes) {
+    if (t->data) drop_texture_data(t);
+    t->gone = false;
+    t->used = sFrame;
+    while (sTextureLimit && sTextureBytes + bytes > sTextureLimit && drop_oldest(bytes)) {}
+    t->data = rsxMemalign(128, bytes);
+    if (!t->data) { rsx_video_finish(); free_old_textures(true); t->data = rsxMemalign(128, bytes); }
+    // some more than needed, so that the next few do not have to wait for the graphics chip again
+    while (!t->data && drop_oldest(bytes > 4 << 20 ? bytes : 4 << 20)) t->data = rsxMemalign(128, bytes);
+    if (!t->data) { printf("rsx: no room for a texture of %u KB\n", bytes >> 10); t->bytes = 0; t->gone = true; return false; }
+    t->bytes = bytes;
+    sTextureBytes += bytes;
+    return true;
+}
+
+// Whether a texture that was loaded has to be loaded again. One that found no room waits two seconds.
+bool gfx_rsx_texture_gone(uint32_t id) {
+    struct Texture *t = &sTextures[id];
+    return id < sNumTextures && t->gone && (t->bytes || sFrame - t->used > 120);
+}
+
 static uint32_t gfx_rsx_new_texture(void) {
     if (sNumTextures == sMaxTextures) {
         struct Texture *grown = realloc(sTextures, (sMaxTextures + TEXTURE_STEP) * sizeof(*grown));
@@ -329,10 +383,7 @@ static void gfx_rsx_upload_texture(const uint8_t *rgba, int width, int height) {
     if (sBound[sTile] < 0 || width <= 0 || height <= 0) return;
     struct Texture *t = &sTextures[sBound[sTile]];
     uint32_t bytes = width * height * 4;
-    if (t->data) retire_texture(t->data);
-    t->data = rsxMemalign(128, bytes);
-    if (!t->data) { rsx_video_finish(); free_old_textures(true); t->data = rsxMemalign(128, bytes); }
-    if (!t->data) { printf("rsx: no room for a %dx%d texture\n", width, height); return; }
+    if (!texture_room(t, bytes)) return;
     if (!unpack_pixels(t->data, rgba, bytes)) memcpy(t->data, rgba, bytes);
     __asm__ volatile("sync");
 
@@ -367,10 +418,7 @@ bool gfx_rsx_upload_ps3(const uint8_t *d, uint32_t size) {
     if (sBound[sTile] < 0 || !tex_ps3_is(d, size)) return false;
     struct Texture *t = &sTextures[sBound[sTile]];
     uint32_t bytes = size - TEX_PS3_HEAD;
-    if (t->data) retire_texture(t->data);
-    t->data = rsxMemalign(128, bytes);
-    if (!t->data) { rsx_video_finish(); free_old_textures(true); t->data = rsxMemalign(128, bytes); }
-    if (!t->data) { printf("rsx: no room for a texture of %u bytes\n", bytes); return false; }
+    if (!texture_room(t, bytes)) return false;
     memcpy(t->data, d + TEX_PS3_HEAD, bytes);
     __asm__ volatile("sync");
 
@@ -424,6 +472,7 @@ static void apply_textures(void) {
             rsxTextureControl(gRsx, i, GCM_FALSE, 0, 0, GCM_TEXTURE_MAX_ANISO_1);
             continue;
         }
+        t->used = sFrame;
         // 3-point filtering takes exact texels and blends them in the shader
         uint8_t filter = t->linear && configFiltering != 2 ? GCM_TEXTURE_LINEAR : GCM_TEXTURE_NEAREST;
         rsxLoadTexture(gRsx, i, &t->tex);
@@ -543,6 +592,9 @@ static void gfx_rsx_draw_triangles(float vbo[], size_t len, size_t tris) {
 }
 
 static void gfx_rsx_init(void) {
+    FILE *f = fopen("/dev_hdd0/game/COOPDX001/USRDIR/user/texture_limit.txt", "r"); // in MB, for tests
+    unsigned limit = 0;
+    if (f) { if (fscanf(f, "%u", &limit) == 1) sTextureLimit = limit << 20; fclose(f); }
     sFpPool = rsxMemalign(128, FP_POOL_BYTES);
     if (!sFpPool) { printf("rsx: no memory for shaders\n"); exit(1); }
     u32 offset;

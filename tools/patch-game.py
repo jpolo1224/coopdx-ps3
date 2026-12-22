@@ -559,6 +559,7 @@ DataNode<TexData>* DynOS_Tex_Load(BinFile *aFile, GfxData *aGfxData) {
 edit("data/dynos_mgr_tex.cpp",
      ("typedef struct GfxRenderingAPI GRAPI;\n", """#include "tex_packs.h"
 extern "C" bool gfx_rsx_upload_ps3(const uint8_t *data, uint32_t size);
+extern "C" bool gfx_rsx_texture_gone(uint32_t id);
 
 // The pixels of a picture that is still packed; free() them after use. One that is in the PS3's own
 // format goes straight to the graphics memory if aUpload is given, and then there are no pixels.
@@ -617,6 +618,7 @@ typedef struct GfxRenderingAPI GRAPI;
     }
     aGfxRApi->upload_texture(aNode->mData->mRawData.begin(), aNode->mData->mRawWidth, aNode->mData->mRawHeight);
 """),
+     ("            if (!aNode->mData->mUploaded) {\n", "            if (!aNode->mData->mUploaded || gfx_rsx_texture_gone((*_Node)->texture_id)) {\n"),
      ("                auto& _Data = _Node->mData;\n                CONVERT_TEXINFO(aTexName);\n                return true;\n            }\n        }\n        return false;\n",
       "                auto& _Data = _Node->mData;\n                DynOS_Tex_KeepPixels(_Data);\n                CONVERT_TEXINFO(aTexName);\n                return true;\n            }\n        }\n        return false;\n"),
      ("        auto& _Data = node->mData;\n", "        auto& _Data = node->mData;\n        DynOS_Tex_KeepPixels(_Data);\n"))
@@ -688,6 +690,11 @@ void djui_panel_dynos_create(struct DjuiBase* caller) {
             djui_base_set_size(&prepare->base, 1.0f, 45);
             struct DjuiRect* rect1 = djui_rect_container_create(body, 45);
 """))
+
+# A texture may have lost its memory to another one since it was loaded
+edit("src/pc/gfx/gfx_pc.c",
+     ("static bool gfx_texture_cache_lookup(int tile,", "bool gfx_rsx_texture_gone(uint32_t id);\nstatic bool gfx_texture_cache_lookup(int tile,"),
+     ("            *n = *node;\n            return true;\n", "            *n = *node;\n            return !gfx_rsx_texture_gone((*node)->texture_id);\n"))
 
 # A menu that reopens itself forgets which button was selected, and the hand stays where the old one was.
 # A mouse gets out of that, a controller cannot, so fall back to the menu's first button.
