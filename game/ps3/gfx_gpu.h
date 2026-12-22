@@ -31,6 +31,14 @@ struct GpuSlot {
     bool gpu, cpu; // where it can be drawn from
 };
 
+// Points that were written, but are not in the slots yet. Most are only ever used through their links.
+struct GpuLoad {
+    const Vtx *source;
+    uint32_t at, generation, epoch;
+    uint8_t dest, count;
+};
+#define GPU_LOADS 32
+
 static struct {
     float block[GPU_ARCHIVE][VP_BLOCK_VECTORS][4], draw[VP_DRAW_VECTORS][4], next_draw[VP_DRAW_VECTORS][4];
     struct GpuSlot slot[MAX_VERTICES + 4];
@@ -42,6 +50,8 @@ static struct {
     // While sGpuFast is set, triangles made of linked points need no other checks.
     uint16_t link[128];
     bool linked;
+    struct GpuLoad load[GPU_LOADS];
+    int loads;
 } sGpu;
 #define NO_LINK 0xFFFF
 
@@ -122,33 +132,59 @@ static void gfx_gpu_refresh(void) {
     gfx_gpu_new_block(b);
 }
 
-static void OPTIMIZE_O3 gfx_gpu_write(const Vtx *vertices, size_t count, struct GpuSlot *slot) {
+// Puts the last loads into the slots, newest first: what a later one replaced is skipped
+static void OPTIMIZE_O3 gfx_gpu_settle_loads(void) {
+    bool seen[MAX_VERTICES + 4] = { false };
+    while (sGpu.loads > 0) {
+        const struct GpuLoad *l = &sGpu.load[--sGpu.loads];
+        for (uint32_t i = 0; i < l->count; i++) {
+            const uint32_t k = l->dest + i;
+            if (seen[k]) { continue; }
+            seen[k] = true;
+            struct GpuSlot *slot = &sGpu.slot[k];
+            slot->source = &l->source[i];
+            slot->at = l->at + i;
+            slot->generation = l->generation;
+            slot->epoch = l->epoch;
+            slot->gpu = true;
+            slot->cpu = false;
+            rsp.loaded_vertices[k].world_geometry = true;
+        }
+    }
+}
+static inline void gfx_gpu_settle(void) { if (sGpu.loads) { gfx_gpu_settle_loads(); } }
+
+// Writes points for the graphics chip and returns the number of the first
+static uint32_t OPTIMIZE_O3 gfx_gpu_write(const Vtx *vertices, size_t count, uint32_t epoch) {
     if (!rsx_points_fit(count)) {
         gfx_flush();
         rsx_points_restart();
         sGpu.linked = false;
     }
-    uint16_t *link = sGpu.linked ? &sGpu.link[slot - sGpu.slot] : NULL;
-    const uint32_t generation = rsx_points_generation(), epoch = slot->epoch;
-    const uint32_t number = epoch % VP_BLOCKS * VP_BLOCK_VECTORS;
-    uint32_t at = rsx_points_used();
-    uint32_t *to = rsx_points_alloc(count);
-    for (size_t i = 0; i < count; i++, to += 6, slot++) {
-        const Vtx_t *v = &vertices[i].v;
-        uint32_t color;
-        memcpy(&color, v->cn, 4);
-        memcpy(to, v->ob, 12);
-        to[3] = POINT_SHORTS(number, (uint16_t) v->tc[0]);
-        to[4] = POINT_SHORTS((uint16_t) v->tc[1], 0);
-        to[5] = color;
-        if (link) { *link++ = at - sGpu.base < NO_LINK ? at - sGpu.base : NO_LINK; }
-        slot->at = at++;
-        slot->generation = generation;
-        slot->epoch = epoch;
+    const uint32_t at = rsx_points_used();
+    // A point is a Vtx with its flag replaced by the block's number, and its color two bytes further on
+    _Static_assert(sizeof(Vtx) == 24, "a Vtx is three times eight bytes");
+    typedef uint64_t __attribute__((may_alias)) Eight;
+    const uint64_t number = epoch % VP_BLOCKS * VP_BLOCK_VECTORS;
+    const Eight *from = (const Eight *) vertices, *end = from + count * 3;
+    Eight *to = (Eight *) rsx_points_alloc(count);
+    for (; from < end; from += 3, to += 3) {
+        __builtin_prefetch(from + 48); // three lines ahead
+        const uint64_t a = from[0], b = from[1], c = from[2];
+        to[0] = a;
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+        to[1] = (b & ~0xFFFF0000ull) | number << 16;
+        to[2] = (c & 0xFFFFull << 48) | (c >> 16 & 0xFFFFFFFFull);
+#else
+        to[1] = (b & ~(0xFFFFull << 32)) | number << 32;
+        to[2] = (c & 0xFFFFull) | (c >> 16 & 0xFFFFFFFFull) << 32;
+#endif
     }
+    return at;
 }
 
 static void gfx_gpu_begin(void) { // points from the last list are not to be read again
+    sGpu.loads = 0;
     for (int i = 0; i < MAX_VERTICES + 4; i++) { sGpu.slot[i].gpu = false; }
     sGpu.dirty = true;
     gfx_quick_forget();
@@ -159,22 +195,24 @@ static bool OPTIMIZE_O3 gfx_gpu_vertex(size_t count, size_t dest, const Vtx *ver
     if (luaVertexColor && sGpu.dirty) { gfx_gpu_refresh(); }
     struct GpuSlot *slot = &sGpu.slot[dest];
     if (!luaVertexColor || !sGpu.eligible) {
+        gfx_gpu_settle();
         for (size_t i = 0; i < count; i++) { slot[i].gpu = false; sGpu.link[dest + i] = NO_LINK; }
         return false;
     }
-    for (size_t i = 0; i < count; i++) {
-        slot[i].source = &vertices[i];
-        slot[i].gpu = true;
-        slot[i].cpu = false;
-        rsp.loaded_vertices[dest + i].world_geometry = true;
+    const uint32_t at = gfx_gpu_write(vertices, count, sGpu.epoch);
+    if (sGpu.linked) {
+        uint16_t *link = &sGpu.link[dest];
+        const uint32_t first = at - sGpu.base;
+        if (first + count <= NO_LINK) { for (size_t i = 0; i < count; i++) { link[i] = first + i; } }
+        else { for (size_t i = 0; i < count; i++) { link[i] = NO_LINK; } }
     }
-    slot->epoch = sGpu.epoch;
-    gfx_gpu_write(vertices, count, slot);
+    if (sGpu.loads == GPU_LOADS) { gfx_gpu_settle_loads(); }
+    sGpu.load[sGpu.loads++] = (struct GpuLoad) { vertices, at, rsx_points_generation(), sGpu.epoch, dest, count };
     return true;
 }
 
 // What the graphics chip does with a point, for a triangle that has to be drawn the other way
-static void gfx_gpu_to_cpu(uint8_t i) {
+static void gfx_gpu_to_cpu(uint8_t i) { // the slots are settled
     struct GpuSlot *s = &sGpu.slot[i];
     if (!s->gpu || s->cpu) { return; }
     struct GfxVertex *d = &rsp.loaded_vertices[i];
@@ -308,7 +346,10 @@ static void OPTIMIZE_O3 gfx_gpu_add(uint8_t i1, uint8_t i2, uint8_t i3) {
                     if (sGpu.slot[l].gpu && sGpu.slot[l].epoch == old) { sGpu.slot[l].epoch = sGpu.epoch; sGpu.slot[l].generation = 0; }
                 }
             }
-            gfx_gpu_write(s[k]->source, 1, s[k]);
+            const uint32_t epoch = s[k]->epoch;
+            s[k]->at = gfx_gpu_write(s[k]->source, 1, epoch);
+            s[k]->generation = rsx_points_generation();
+            if (sGpu.linked) { sGpu.link[s[k] - sGpu.slot] = s[k]->at - sGpu.base < NO_LINK ? s[k]->at - sGpu.base : NO_LINK; }
         }
         if (good && s[0]->at - sGpu.base < 65535 && s[1]->at - sGpu.base < 65535 && s[2]->at - sGpu.base < 65535) { break; }
         if (good) { gfx_flush(); }
@@ -359,6 +400,7 @@ static Gfx *OPTIMIZE_O3 gfx_gpu_triangles(Gfx *cmd) {
 static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx);
 
 static inline void OPTIMIZE_O3 gfx_any_tri1(uint8_t i1, uint8_t i2, uint8_t i3) {
+    gfx_gpu_settle();
     const struct GpuSlot *s1 = &sGpu.slot[i1], *s2 = &sGpu.slot[i2], *s3 = &sGpu.slot[i3];
     if ((s1->gpu & s2->gpu & s3->gpu) && !sGpuNever) {
         if (!sQuick.ready || sQuick.world_geometry != gShaderFlagsEnabled) {
