@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <rsx/nv40.h>
+#include "tex_packs.h"
 #include "rsx_video.h"
 #include "rsx_fp.h"
 #include "rsx_vp.h"
@@ -361,6 +362,45 @@ static void gfx_rsx_upload_texture(const uint8_t *rgba, int width, int height) {
     sState.dirty_textures = true;
 }
 
+// A picture from a converted pack file (tex_packs.h): all its levels, already as the RSX reads them
+bool gfx_rsx_upload_ps3(const uint8_t *d, uint32_t size) {
+    if (sBound[sTile] < 0 || !tex_ps3_is(d, size)) return false;
+    struct Texture *t = &sTextures[sBound[sTile]];
+    uint32_t bytes = size - TEX_PS3_HEAD;
+    if (t->data) retire_texture(t->data);
+    t->data = rsxMemalign(128, bytes);
+    if (!t->data) { rsx_video_finish(); free_old_textures(true); t->data = rsxMemalign(128, bytes); }
+    if (!t->data) { printf("rsx: no room for a texture of %u bytes\n", bytes); return false; }
+    memcpy(t->data, d + TEX_PS3_HEAD, bytes);
+    __asm__ volatile("sync");
+
+    memset(&t->tex, 0, sizeof(t->tex));
+    t->tex.format = d[5] ? GCM_TEXTURE_FORMAT_DXT45 : GCM_TEXTURE_FORMAT_DXT1;
+    t->tex.format |= 0x80; // the bit every texture format carries
+    t->tex.mipmap = d[6];
+    t->tex.dimension = GCM_TEXTURE_DIMS_2D;
+    t->tex.cubemap = GCM_FALSE;
+    t->tex.remap = GCM_TEXTURE_REMAP_TYPE_REMAP << GCM_TEXTURE_REMAP_TYPE_A_SHIFT
+                 | GCM_TEXTURE_REMAP_TYPE_REMAP << GCM_TEXTURE_REMAP_TYPE_R_SHIFT
+                 | GCM_TEXTURE_REMAP_TYPE_REMAP << GCM_TEXTURE_REMAP_TYPE_G_SHIFT
+                 | GCM_TEXTURE_REMAP_TYPE_REMAP << GCM_TEXTURE_REMAP_TYPE_B_SHIFT
+                 | GCM_TEXTURE_REMAP_COLOR_A << GCM_TEXTURE_REMAP_COLOR_A_SHIFT
+                 | GCM_TEXTURE_REMAP_COLOR_R << GCM_TEXTURE_REMAP_COLOR_R_SHIFT
+                 | GCM_TEXTURE_REMAP_COLOR_G << GCM_TEXTURE_REMAP_COLOR_G_SHIFT
+                 | GCM_TEXTURE_REMAP_COLOR_B << GCM_TEXTURE_REMAP_COLOR_B_SHIFT;
+    t->tex.width = d[8] << 8 | d[9];
+    t->tex.height = d[10] << 8 | d[11];
+    t->tex.depth = 1;
+    t->tex.pitch = 0; // blocks lie one after the other
+    t->tex.location = GCM_LOCATION_RSX;
+    u32 offset;
+    rsxAddressToOffset(t->data, &offset);
+    t->tex.offset = offset;
+    rsxInvalidateTextureCache(gRsx, GCM_INVALIDATE_TEXTURE);
+    sState.dirty_textures = true;
+    return true;
+}
+
 static uint8_t wrap_mode(uint32_t cm) {
     if (cm & G_TX_CLAMP) return GCM_TEXTURE_CLAMP_TO_EDGE;
     return (cm & G_TX_MIRROR) ? GCM_TEXTURE_MIRRORED_REPEAT : GCM_TEXTURE_REPEAT;
@@ -387,8 +427,10 @@ static void apply_textures(void) {
         // 3-point filtering takes exact texels and blends them in the shader
         uint8_t filter = t->linear && configFiltering != 2 ? GCM_TEXTURE_LINEAR : GCM_TEXTURE_NEAREST;
         rsxLoadTexture(gRsx, i, &t->tex);
-        rsxTextureControl(gRsx, i, GCM_TRUE, 0, 0, GCM_TEXTURE_MAX_ANISO_1);
-        rsxTextureFilter(gRsx, i, 0, filter, filter, GCM_TEXTURE_CONVOLUTION_QUINCUNX);
+        int levels = t->tex.mipmap;
+        uint8_t far = levels < 2 ? filter : filter == GCM_TEXTURE_LINEAR ? GCM_TEXTURE_LINEAR_MIPMAP_LINEAR : GCM_TEXTURE_NEAREST_MIPMAP_NEAREST;
+        rsxTextureControl(gRsx, i, GCM_TRUE, 0, (levels - 1) << 8, GCM_TEXTURE_MAX_ANISO_1);
+        rsxTextureFilter(gRsx, i, 0, far, filter, GCM_TEXTURE_CONVOLUTION_QUINCUNX);
         rsxTextureWrapMode(gRsx, i, t->wrap_s, t->wrap_t, GCM_TEXTURE_CLAMP_TO_EDGE, 0, GCM_TEXTURE_ZFUNC_LESS, 0);
         size[i * 2] = t->tex.width;
         size[i * 2 + 1] = t->tex.height;

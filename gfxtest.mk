@@ -35,7 +35,7 @@ export VPATH	:=	$(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) $(CURDIR)/ext/sm64coo
 export DEPSDIR	:=	$(CURDIR)/$(BUILD)
 export BUILDDIR	:=	$(CURDIR)/$(BUILD)
 
-CFILES		:=	$(filter-out platform_ps3.c tex_jobs.c,$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))) gfx_cc.c
+CFILES		:=	$(filter-out platform_ps3.c tex_%.c,$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))) gfx_cc.c
 CPPFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
 export LD	:=	$(CXX)
 export OFILES	:=	$(CPPFILES:.cpp=.o) $(CFILES:.c=.o)

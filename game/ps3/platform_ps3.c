@@ -1,5 +1,7 @@
 // The PS3 side of coopdx's platform layer: window, sound, controller, clock and folders.
 // tools/patch-game.py makes the game use the structs below in place of its SDL ones.
+#include <lv2/sysfs.h>
+#include "tex_packs_menu.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <malloc.h>
@@ -193,6 +195,13 @@ u32 ps3_free_memory(void) {
     return info.available + (u32) mallinfo().fordblks;
 }
 
+uint64_t ps3_free_disk(const char *path) {
+    (void) path; // everything of ours is on the one disk
+    u32 block = 0;
+    u64 blocks = 0;
+    return sysFsGetFreeSize("/dev_hdd0", &block, &blocks) ? 0 : block * blocks;
+}
+
 // Two lines for the player, shown once the menus are up
 static const char *sNotice;
 void ps3_notice(const char *message) { sNotice = message; }
@@ -207,7 +216,7 @@ static void log_memory(void) {
     printf("memory: %u MB free\n", now >> 20);
 }
 
-static void window_main_loop(void (*frame)(void)) { kb_update(); frame(); log_memory(); if (sNotice && gDjuiRoot) { djui_popup_create(sNotice, 2); sNotice = NULL; } if (rsx_video_quit_requested()) game_exit(); }
+static void window_main_loop(void (*frame)(void)) { kb_update(); frame(); log_memory(); tex_packs_update(); if (sNotice && gDjuiRoot) { djui_popup_create(sNotice, 2); sNotice = NULL; } if (rsx_video_quit_requested()) game_exit(); }
 static void window_dimensions(uint32_t *w, uint32_t *h) { *w = gRsxWidth; *h = gRsxHeight; }
 static void window_events(void) {}
 static bool window_start_frame(void) { return true; }

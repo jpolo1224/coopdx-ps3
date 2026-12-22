@@ -512,21 +512,23 @@ edit("data/dynos.cpp.h",
 };"""))
 edit("data/dynos_bin_tex.cpp",
      ("DataNode<TexData>* DynOS_Tex_Load(BinFile *aFile, GfxData *aGfxData) {\n", """// Notes where a pack's picture is and how big it is, without reading it
-static bool DynOS_Tex_LeaveInFile(BinFile *aFile, GfxData *aGfxData, TexData *aData) {
-    if (aGfxData->mModIndex != PACK_MOD_INDEX || !aFile->GetFilename()) { return false; }
+static bool DynOS_Tex_LeaveInFile(BinFile *aFile, bool aPack, TexData *aData) {
+    if (!aPack || !aFile->GetFilename()) { return false; }
     s32 _Start = aFile->Offset();
     s32 _Size = aFile->Read<s32>();
     s32 _Offset = aFile->Offset();
     u8 _Head[24] = { 0 };
     if (_Size < 32 || _Offset + _Size > aFile->Size()) { aFile->SetOffset(_Start); return false; }
     aFile->Read<u8>(_Head, sizeof(_Head));
-    if (memcmp(_Head, "\\x89PNG\\r\\n\\x1a\\n", 8)) { aFile->SetOffset(_Start); return false; }
+    bool _Ps3 = !memcmp(_Head, "PS3T", 4);
+    if (!_Ps3 && memcmp(_Head, "\\x89PNG\\r\\n\\x1a\\n", 8)) { aFile->SetOffset(_Start); return false; }
     static std::set<std::string> sFiles;
     aData->mFile = sFiles.insert(aFile->GetFilename()).first->c_str();
     aData->mFileOffset = _Offset;
     aData->mFileSize = _Size;
     aData->mRawWidth  = _Head[16] << 24 | _Head[17] << 16 | _Head[18] << 8 | _Head[19];
     aData->mRawHeight = _Head[20] << 24 | _Head[21] << 16 | _Head[22] << 8 | _Head[23];
+    if (_Ps3) { tex_ps3_size(_Head, &aData->mRawWidth, &aData->mRawHeight); }
     aFile->SetOffset(_Offset + _Size);
     return true;
 }
@@ -545,17 +547,22 @@ DataNode<TexData>* DynOS_Tex_Load(BinFile *aFile, GfxData *aGfxData) {
             _Node->mData->mRawSize   = G_IM_SIZ_32b;
             _Node->mData->mRawData   = Array<u8>(_RawData, _RawData + (_Node->mData->mRawWidth * _Node->mData->mRawHeight * 4));
             free(_RawData);
-""", """        bool _InFile = DynOS_Tex_LeaveInFile(aFile, aGfxData, _Node->mData);
+""", """        bool _InFile = DynOS_Tex_LeaveInFile(aFile, aGfxData->mModIndex == PACK_MOD_INDEX, _Node->mData);
         if (!_InFile) { _Node->mData->mPngData.Read(aFile); }
         if (_InFile || !_Node->mData->mPngData.Empty()) {
             _Node->mData->mRawFormat = G_IM_FMT_RGBA;
             _Node->mData->mRawSize   = G_IM_SIZ_32b;
             if (!_InFile) { stbi_info_from_memory(_Node->mData->mPngData.begin(), _Node->mData->mPngData.Count(), &_Node->mData->mRawWidth, &_Node->mData->mRawHeight, NULL); }
 """),
-     ('#include "dynos.cpp.h"\n', '#include "dynos.cpp.h"\n#include <set>\n#include <string>\n'))
+     ("        _TexNode->mData = New<TexData>();\n        _TexNode->mData->mPngData.Read(_File);\n", "        _TexNode->mData = New<TexData>();\n        if (!DynOS_Tex_LeaveInFile(_File, aAddToPack, _TexNode->mData)) { _TexNode->mData->mPngData.Read(_File); }\n"),
+     ('#include "dynos.cpp.h"\n', '#include "dynos.cpp.h"\n#include <set>\n#include <string>\n#include "tex_packs.h"\n'))
 edit("data/dynos_mgr_tex.cpp",
-     ("typedef struct GfxRenderingAPI GRAPI;\n", """// The pixels of a picture that is still packed; free() them after use
-static u8 *DynOS_Tex_Unpack(TexData *aData, s32 *aWidth, s32 *aHeight) {
+     ("typedef struct GfxRenderingAPI GRAPI;\n", """#include "tex_packs.h"
+extern "C" bool gfx_rsx_upload_ps3(const uint8_t *data, uint32_t size);
+
+// The pixels of a picture that is still packed; free() them after use. One that is in the PS3's own
+// format goes straight to the graphics memory if aUpload is given, and then there are no pixels.
+static u8 *DynOS_Tex_Unpack(TexData *aData, s32 *aWidth, s32 *aHeight, bool *aUpload = NULL) {
     const u8 *_Png = aData->mPngData.begin();
     s32 _Size = aData->mPngData.Count();
     u8 *_Read = NULL;
@@ -568,7 +575,10 @@ static u8 *DynOS_Tex_Unpack(TexData *aData, s32 *aWidth, s32 *aHeight) {
         if (!_Ok) { free(_Read); return NULL; }
         _Png = _Read;
     }
-    u8 *_Pixels = stbi_load_from_memory(_Png, _Size, aWidth, aHeight, NULL, 4);
+    u8 *_Pixels = NULL;
+    if (!tex_ps3_is(_Png, _Size)) { _Pixels = stbi_load_from_memory(_Png, _Size, aWidth, aHeight, NULL, 4); }
+    else if (!aUpload) { _Pixels = tex_ps3_pixels(_Png, aWidth, aHeight); }
+    else { gfx_rsx_upload_ps3(_Png, _Size); *aUpload = true; }
     free(_Read);
     return _Pixels;
 }
@@ -591,8 +601,11 @@ typedef struct GfxRenderingAPI GRAPI;
 """),
      ("    aGfxRApi->upload_texture(aNode->mData->mRawData.begin(), aNode->mData->mRawWidth, aNode->mData->mRawHeight);\n", """    if (aNode->mData->Packed()) {
         s32 _Width = 0, _Height = 0;
-        u8 *_Pixels = DynOS_Tex_Unpack(aNode->mData, &_Width, &_Height);
-        if (_Pixels) {
+        bool _Uploaded = false;
+        u8 *_Pixels = DynOS_Tex_Unpack(aNode->mData, &_Width, &_Height, &_Uploaded);
+        if (_Uploaded) {
+            // the graphics chip reads it as it is
+        } else if (_Pixels) {
             while (_Width > 1024 || _Height > 1024) { halve_pixels(_Pixels, &_Width, &_Height); }
             aGfxRApi->upload_texture(_Pixels, _Width, _Height);
             free(_Pixels);
@@ -614,6 +627,8 @@ edit("data/dynos_mgr_pack.cpp",
 
         struct stat _Stat;
         u32 _FileSize = stat(_FileName.c_str(), &_Stat) == 0 ? (u32) _Stat.st_size : 0;
+        if (_FileSize > 0) { _FileName = tex_pack_file(aPack->mPath.c_str(), _PackEnt->d_name, _FileSize); }
+        if (stat(_FileName.c_str(), &_Stat) == 0) { _FileSize = (u32) _Stat.st_size; }
         if (ps3_free_memory() < 24 * 1024 * 1024 + _FileSize * 2) {
             printf("pack: stopped at %s, %u MB free\\n", _PackEnt->d_name, ps3_free_memory() >> 20);
             ps3_notice("This pack is too big for the PS3's memory.\\nPart of it was left out.");
@@ -625,13 +640,59 @@ extern "C" {
 u32 ps3_free_memory(void);
 void ps3_notice(const char *message);
 }
+#include "tex_packs.h"
 
 static void ScanPackBins(struct PackData* aPack) {
+    tex_pack_settle(aPack->mPath.c_str());
+"""))
+
+# Packs with pictures ask to be prepared for the PS3: see game/ps3/tex_packs_menu.c
+edit("data/dynos_c.cpp",
+     ("void dynos_pack_set_enabled(s32 index, bool value) {\n", """const char* dynos_pack_get_path(s32 index) {
+    PackData* _Pack = DynOS_Pack_GetFromIndex(index);
+    return _Pack ? _Pack->mPath.c_str() : "";
+}
+
+void dynos_pack_set_enabled(s32 index, bool value) {
+"""))
+edit("data/dynos.c.h",
+     ("void dynos_pack_set_enabled(s32 index, bool value);\n", "void dynos_pack_set_enabled(s32 index, bool value);\nconst char* dynos_pack_get_path(s32 index);\n"))
+edit("src/pc/djui/djui_panel_dynos.c",
+     ('#include "djui.h"\n', '#include "djui.h"\n#include "tex_packs_menu.h"\n'),
+     ("static void djui_panel_dynos_apply(struct DjuiBase* caller) {\n", """static void djui_panel_dynos_apply(struct DjuiBase* caller) {
+    s32 pack = caller->tag;
+    if (caller->bTag && tex_packs_ask(caller, pack)) {
+        // not on yet: that is up to the answer
+        struct DjuiCheckbox* checkbox = (struct DjuiCheckbox*) caller;
+        caller->bTag = false;
+        djui_base_set_visible(&checkbox->rectValue->base, false);
+        return;
+    }
+"""),
+     ("void djui_panel_dynos_create(struct DjuiBase* caller) {\n    gDjuiInPlayerMenu = true;\n", """// Shows which packs are on, if the menu is there
+void djui_panel_dynos_show_packs(void) {
+    if (sDynosLayout == NULL) { return; }
+    for (struct DjuiBaseChild* child = sDynosLayout->base.child; child != NULL; child = child->next) {
+        struct DjuiCheckbox* checkbox = (struct DjuiCheckbox*) child->base;
+        if (checkbox->value != &checkbox->base.bTag) { continue; }
+        checkbox->base.bTag = dynos_pack_get_enabled(checkbox->base.tag);
+        djui_base_set_visible(&checkbox->rectValue->base, checkbox->base.bTag);
+    }
+}
+
+void djui_panel_dynos_create(struct DjuiBase* caller) {
+    gDjuiInPlayerMenu = true;
+"""),
+     ("    gDjuiInPlayerMenu = false;\n", "    gDjuiInPlayerMenu = false;\n    sDynosLayout = NULL;\n"),
+     ("            struct DjuiRect* rect1 = djui_rect_container_create(body, 45);\n", """            struct DjuiButton* prepare = djui_button_create(body, "Prepare Packs for PS3", DJUI_BUTTON_STYLE_NORMAL, tex_packs_menu_prepare);
+            djui_base_set_size(&prepare->base, 1.0f, 45);
+            struct DjuiRect* rect1 = djui_rect_container_create(body, 45);
 """))
 
 # A menu that reopens itself forgets which button was selected, and the hand stays where the old one was.
 # A mouse gets out of that, a controller cannot, so fall back to the menu's first button.
 edit("src/pc/djui/djui_panel.c",
+     ("    if (sPanelList->temporary) { sPanelList = sPanelList->parent; }\n", "    while (sPanelList->temporary && sPanelList->parent) { sPanelList = sPanelList->parent; }\n"),
      ("        activeBase->y.value = 0;\n        djui_cursor_input_controlled_center(sPanelList->defaultElementBase);\n", """        activeBase->y.value = 0;
         if (sPanelList->defaultElementBase == NULL) {
             sPanelList->defaultElementBase = djui_panel_first_interactable();
