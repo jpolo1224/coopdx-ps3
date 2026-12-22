@@ -12,7 +12,9 @@ This is [sm64coopdx](https://github.com/coop-deluxe/sm64coopdx) v1.5.1, the onli
 
 ## Features
 
-- **Public lobbies.** Browse, join and host through CoopNet, together with PC players. Private lobbies and direct connections work too.
+- **Public lobbies.** Browse, join and host through CoopNet, together with PC players.
+- **Private games with friends.** Set a password on your lobby, or skip the lobby list and use a direct connection.
+- **Great on your own, too.** Play the whole game solo, with your save, and with any mods you like: new characters, moves and levels.
 - **Mods.** Lua mods run just like they do on PC: game modes, characters, custom levels, sounds and music. Mods a host has turned on are downloaded when you join.
 - **DynOS packs.** Character models and texture packs, including big ones. The game can convert a pack to the PS3's own texture format right on the console, so it loads faster and uses less memory.
 - **Add files from USB.** Plug in a drive and pick what you want from the menu. No file manager or FTP needed.
