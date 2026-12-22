@@ -2,6 +2,7 @@
 // tools/patch-game.py makes the game use the structs below in place of its SDL ones.
 #include "tex_packs.h"
 #include "tex_packs_menu.h"
+#include "add_files.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <malloc.h>
@@ -49,6 +50,15 @@ const char *sys_user_path(void) { mkdir(GAME_DIR "/user", 0777); return GAME_DIR
 const char *sys_resource_path(void) { return GAME_DIR; }
 const char *sys_exe_path_dir(void) { return GAME_DIR; }
 const char *sys_exe_path_file(void) { return GAME_DIR "/EBOOT.BIN"; }
+
+// The player's ROM was found on a USB drive: keep a copy, so the drive is only needed once
+bool add_files_keep(const char *from, const char *to);
+void ps3_keep_rom(char *name, int room) {
+    char to[256];
+    snprintf(to, sizeof(to), "%s/baserom.us.z64", sys_user_path());
+    if (add_files_keep(name, to)) snprintf(name, room, "%s", to);
+    printf("rom: from a USB drive\n");
+}
 
 void ps3_fatal(const char *msg) {
     printf("FATAL ERROR: %s\n", msg);
@@ -237,7 +247,7 @@ static void log_memory(void) {
     printf("memory: %u MB free\n", now >> 20);
 }
 
-static void window_main_loop(void (*frame)(void)) { kb_update(); frame(); log_memory(); tex_packs_update(); if (sNotice && gDjuiRoot) { djui_popup_create(sNotice, 2); sNotice = NULL; } if (rsx_video_quit_requested()) game_exit(); }
+static void window_main_loop(void (*frame)(void)) { kb_update(); frame(); log_memory(); tex_packs_update(); add_files_update(); if (sNotice && gDjuiRoot) { djui_popup_create(sNotice, 2); sNotice = NULL; } if (rsx_video_quit_requested()) game_exit(); }
 static void window_dimensions(uint32_t *w, uint32_t *h) { *w = gRsxWidth; *h = gRsxHeight; }
 static void window_events(void) {}
 static bool window_start_frame(void) { return true; }

@@ -71,7 +71,7 @@ static void sys_fatal_impl(const char *msg) { ps3_fatal(msg); }
 #include <SDL2/SDL.h>
 """))
 edit("src/pc/loading.c", ("No rom detected, drag & drop Super Mario 64 (U) [!].z64 on to this screen",
-     "No rom detected. Copy your own Super Mario 64 (U) [!].z64 to dev_hdd0/game/COOPDX001/USRDIR and start the game again"))
+     "No rom detected. Copy your own Super Mario 64 (U) [!].z64 to a USB drive, plug it in and start the game again"))
 
 # The window, sound and controller of this port. SDL's are not built.
 edit("src/pc/pc_main.c",
@@ -660,7 +660,7 @@ void dynos_pack_set_enabled(s32 index, bool value) {
 edit("data/dynos.c.h",
      ("void dynos_pack_set_enabled(s32 index, bool value);\n", "void dynos_pack_set_enabled(s32 index, bool value);\nconst char* dynos_pack_get_path(s32 index);\n"))
 edit("src/pc/djui/djui_panel_dynos.c",
-     ('#include "djui.h"\n', '#include "djui.h"\n#include "tex_packs_menu.h"\n'),
+     ('#include "djui.h"\n', '#include "djui.h"\n#include "tex_packs_menu.h"\n#include "add_files.h"\n'),
      ("static void djui_panel_dynos_apply(struct DjuiBase* caller) {\n", """static void djui_panel_dynos_apply(struct DjuiBase* caller) {
     s32 pack = caller->tag;
     if (caller->bTag && tex_packs_ask(caller, pack)) {
@@ -690,7 +690,19 @@ void djui_panel_dynos_create(struct DjuiBase* caller) {
      ("            struct DjuiRect* rect1 = djui_rect_container_create(body, 45);\n", """            struct DjuiButton* prepare = djui_button_create(body, "Prepare Packs for PS3", DJUI_BUTTON_STYLE_NORMAL, tex_packs_menu_prepare);
             djui_base_set_size(&prepare->base, 1.0f, 45);
             struct DjuiRect* rect1 = djui_rect_container_create(body, 45);
-"""))
+"""),
+     ("djui_button_create(body, DLANG(DYNOS, OPEN_DYNOS_FOLDER), DJUI_BUTTON_STYLE_NORMAL, djui_panel_dynos_open_folder);", "djui_button_create(body, \"Add Packs\", DJUI_BUTTON_STYLE_NORMAL, add_files_menu_packs);"),
+     ("static void djui_panel_dynos_open_folder(UNUSED struct DjuiBase* caller) {\n    open_folder(fs_get_write_path(\"/dynos\"));\n}\n", ""))
+edit("src/pc/djui/djui_panel_host_mods.c",
+     ('#include "djui.h"\n', '#include "djui.h"\n#include "add_files.h"\n'),
+     ("""                struct DjuiButton* button1 = djui_button_left_create(&rect2->base, DLANG(HOST_MODS, BROWSE_MODS), DJUI_BUTTON_STYLE_NORMAL, djui_mod_website_open);
+                struct DjuiButton* button2 = djui_button_right_create(&rect2->base, DLANG(HOST_MODS, OPEN_MOD_FOLDER), DJUI_BUTTON_STYLE_NORMAL, djui_mod_folder_open);
+                djui_base_set_size(&button1->base, 0.485f, 45);
+                djui_base_set_size(&button2->base, 0.485f, 45);
+""", """                struct DjuiButton* button1 = djui_button_create(&rect2->base, "Add Mods", DJUI_BUTTON_STYLE_NORMAL, add_files_menu_mods);
+                djui_base_set_size(&button1->base, 1.0f, 45);
+"""),
+     ('static void djui_mod_website_open(UNUSED struct DjuiBase* caller) {\n    open_url("https://mods.sm64coopdx.com/mods/");\n}\n\nstatic void djui_mod_folder_open(UNUSED struct DjuiBase* caller) {\n    open_folder(fs_get_write_path("/mods"));\n}\n\n', ""))
 
 # A texture may have lost its memory to another one since it was loaded
 edit("src/pc/gfx/gfx_pc.c",
@@ -750,6 +762,16 @@ edit("src/pc/mods/mod_fs.cpp",
      ("template <typename T>\nstatic T mod_fs_file_read_data(", "template <typename T>\nstatic T mod_fs_pc_order(T value) {\n    unsigned char *b = (unsigned char *) &value;\n    for (size_t i = 0; i < sizeof(T) / 2; i++) { unsigned char t = b[i]; b[i] = b[sizeof(T) - 1 - i]; b[sizeof(T) - 1 - i] = t; }\n    return value;\n}\n\ntemplate <typename T>\nstatic T mod_fs_file_read_data("),
      ("    memcpy(&value, file->data.bin + file->offset, sizeof(T));\n    file->offset += sizeof(T);\n    return value;\n", "    memcpy(&value, file->data.bin + file->offset, sizeof(T));\n    file->offset += sizeof(T);\n    return mod_fs_pc_order(value);\n"),
      ("        memcpy(file->data.bin + file->offset, &value, sizeof(T));\n", "        value = mod_fs_pc_order(value);\n        memcpy(file->data.bin + file->offset, &value, sizeof(T));\n"))
+
+# The ROM can come from a USB drive the first time
+edit("src/pc/rom_checker.cpp",
+     ("    scan_path_for_rom(sys_exe_path_dir());\n", """    if (scan_path_for_rom(sys_exe_path_dir())) { return true; }
+    for (int i = 0; i < 16 && !gRomIsValid; i++) {
+        std::string dir = "/dev_usb00" + std::to_string(i / 2) + (i % 2 ? "" : "/coopdx");
+        if (fs_sys_dir_exists(dir.c_str()) && scan_path_for_rom(dir.c_str())) { ps3_keep_rom(gRomFilename, SYS_MAX_PATH); }
+    }
+"""),
+     ("inline static void rename_tmp_folder() {\n", 'extern "C" void ps3_keep_rom(char *name, int room);\n\ninline static void rename_tmp_folder() {\n'))
 
 done.touch()
 print("patch-game: ok")

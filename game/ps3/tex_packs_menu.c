@@ -31,7 +31,7 @@ static void turn_on(void) {
     djui_panel_dynos_show_packs();
 }
 
-static void add_text(struct DjuiBase *body, const char *message) {
+void tex_packs_menu_text(struct DjuiBase *body, const char *message) {
     struct DjuiText *text = djui_text_create(body, message);
     djui_base_set_size_type(&text->base, DJUI_SVT_RELATIVE, DJUI_SVT_ABSOLUTE);
     djui_base_set_size(&text->base, 1.0f, 64);
@@ -46,7 +46,7 @@ static void show_progress(struct DjuiBase *caller) {
     struct DjuiThreePanel *panel = djui_panel_menu_create("PREPARING", false);
     struct DjuiBase *body = djui_three_panel_get_body(panel);
     snprintf(message, sizeof(message), "%s\n\nYou can go back while this runs.\nIf you close the game, it carries on from here next time.", sName);
-    add_text(body, message);
+    tex_packs_menu_text(body, message);
     djui_progress_bar_create(body, &sProgress, 0.0f, 1.0f, false);
     djui_button_create(body, DLANG(MENU, BACK), DJUI_BUTTON_STYLE_BACK, djui_panel_menu_back);
     djui_panel_add(caller, panel, NULL);
@@ -72,7 +72,7 @@ static void on_replace(struct DjuiBase *caller) {
     struct DjuiThreePanel *panel = djui_panel_menu_create("ARE YOU SURE?", false);
     struct DjuiBase *body = djui_three_panel_get_body(panel);
     panel->temporary = true;
-    add_text(body, "The original pictures are removed from this pack once all of them are converted.\n\nTo get them back, you would have to install the pack again.");
+    tex_packs_menu_text(body, "The original pictures are removed from this pack once all of them are converted.\n\nTo get them back, you would have to install the pack again.");
     djui_button_create(body, DLANG(MENU, NO), DJUI_BUTTON_STYLE_BACK, djui_panel_menu_back);
     djui_button_create(body, DLANG(MENU, YES), DJUI_BUTTON_STYLE_NORMAL, on_replace_sure);
     djui_panel_add(caller, panel, NULL);
@@ -100,7 +100,7 @@ static bool ask(struct DjuiBase *caller, int pack, bool on) {
     snprintf(message, sizeof(message), "Prepare \"%s\" for PS3?\n\nIt will load faster and use less memory. This is only needed once.\n\nExtra space needed: %s%s",
              sName, extra, fits ? "" : "\n\n\\#ffa0a0\\There is not enough free space.");
     panel->temporary = true; // going back from the progress leads to the packs, not here
-    add_text(body, message);
+    tex_packs_menu_text(body, message);
     if (fits) {
         djui_button_create(body, "Convert and keep the original", DJUI_BUTTON_STYLE_NORMAL, on_keep);
         djui_button_create(body, "Convert and delete the original", DJUI_BUTTON_STYLE_NORMAL, on_replace);
@@ -140,3 +140,5 @@ void tex_packs_update(void) {
     turn_on();
     if (gDjuiRoot) djui_popup_create(message, 2);
 }
+
+bool tex_packs_menu_busy(void) { return sRunning; }
