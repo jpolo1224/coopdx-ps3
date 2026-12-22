@@ -1113,6 +1113,13 @@ edit("data/dynos_mgr_tex.cpp",
     DynOS_Gfx_FreeLater(_Mine);
 """))
 
+# "Server closed" can mean three things. The log says which.
+edit("src/pc/network/network_player.c",
+     ('            LOG_INFO("dropping due to no server connectivity");\n', '            printf("closed: nothing from the host for %.0f s\\n", elapsed);\n'),
+     ("        } else {\n            network_shutdown(true, false, true, false);\n", '        } else {\n            printf("closed: the host left\\n");\n            network_shutdown(true, false, true, false);\n'))
+edit("src/pc/network/coopnet/coopnet.c",
+     ("    if (lobbyId == sLocalLobbyId && userId == coopnet_get_local_user_id()) {\n        network_shutdown", '    if (lobbyId == sLocalLobbyId && userId == coopnet_get_local_user_id()) {\n        printf("closed: CoopNet took us out of the lobby\\n");\n        network_shutdown'))
+
 # Loading big mods can take longer than the 15 seconds after which a host drops a silent player.
 edit("src/pc/network/packets/packet_join.c",
      ("void network_receive_join(struct Packet* p) {\n", """void network_still_loading(void) {
@@ -1203,7 +1210,7 @@ edit("data/dynos_mgr_tex.cpp",
         if (_Stands) { aOutTexInfo->texture = aTex; }
 """),
      ("bool DynOS_Tex_GetFromData(const Texture *aTex, struct TextureInfo* aOutTexInfo) {\n", """// The pixels, if aTex only stands for a picture
-u8 *DynOS_Tex_PixelsOf(const Texture *aTex) {
+extern "C" u8 *DynOS_Tex_PixelsOf(const Texture *aTex) {
     for (auto &customTex : DynosCustomTexs()) {
         auto& _Data = customTex.second->mData;
         if (aTex != (const Texture *) _Data) { continue; }
