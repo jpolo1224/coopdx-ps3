@@ -1100,6 +1100,19 @@ edit("src/pc/gfx/gfx_pc.c", ("void gfx_texture_cache_clear(void) {\n", """void g
 void gfx_texture_cache_clear(void) {
 """))
 
+edit("data/dynos_mgr_tex.cpp",
+     ("    _DynosOverrideLuaTextures.clear();\n\n", """    _DynosOverrideLuaTextures.clear();
+    DynosOverrideLuaTexData().clear();
+    GfxData *_Mine = New<GfxData>();
+
+"""),
+     ("        auto& pair = _DynosCustomTexs[0];\n        DynOS_Tex_Deactivate(pair.second);\n    }\n", """        DataNode<TexData> *_Node = _DynosCustomTexs[0].second;
+        DynOS_Tex_Deactivate(_Node);
+        _Mine->mTextures.Add(_Node);
+    }
+    DynOS_Gfx_FreeLater(_Mine);
+"""))
+
 # Loading big mods can take longer than the 15 seconds after which a host drops a silent player.
 edit("src/pc/network/packets/packet_join.c",
      ("void network_receive_join(struct Packet* p) {\n", """void network_still_loading(void) {
@@ -1119,6 +1132,94 @@ edit("data/dynos_bin_actor.cpp", ("""        PrintInfo("Loading actor '%s' from 
 
 # A mod whose script did not load has no table of its own. A host's settings for it ended the game.
 edit("src/pc/lua/smlua_sync_table.c", ("    lua_remove(L, -2); // remove global table\n    int fileGlobalIndex = lua_gettop(L);\n", "    lua_remove(L, -2); // remove global table\n    if (lua_type(L, -1) != LUA_TTABLE) { lua_pop(L, 1); return; }\n    int fileGlobalIndex = lua_gettop(L);\n"))
+
+# Every text in a message between mods was copied and the copy never freed: 2 MB a minute in a busy lobby.
+edit("src/pc/network/packets/packet_lua_custom.c",
+     ("void network_receive_lua_custom(struct Packet* p) {\n", """static bool packet_push_lnt(struct Packet* p) {
+    struct LSTNetworkType lnt = { 0 };
+    if (!packet_read_lnt(p, &lnt)) { return false; }
+    bool text = lnt.type == LST_NETWORK_TYPE_STRING;
+    if (text && !lnt.value.string) { return false; }
+    smlua_push_lnt(&lnt);
+    if (text) { free(lnt.value.string); } // Lua has its own copy
+    return true;
+}
+
+void network_receive_lua_custom(struct Packet* p) {
+"""),
+     ("""        struct LSTNetworkType lntKey = { 0 };
+        if (!packet_read_lnt(p, &lntKey)) {
+            LOG_LUA_LINE("Failed to convert key to LNT (rx)");
+            return;
+        }
+        smlua_push_lnt(&lntKey);
+
+        struct LSTNetworkType lntValue = { 0 };
+        if (!packet_read_lnt(p, &lntValue)) {
+            LOG_LUA_LINE("Failed to convert value to LNT (rx)");
+            return;
+        }
+        smlua_push_lnt(&lntValue);
+
+        lua_settable(L, -3);
+""", """        if (!packet_push_lnt(p)) {
+            LOG_LUA_LINE("Failed to convert key to LNT (rx)");
+            lua_settop(L, tableIndex - 1);
+            return;
+        }
+        if (!packet_push_lnt(p)) {
+            LOG_LUA_LINE("Failed to convert value to LNT (rx)");
+            lua_settop(L, tableIndex - 1);
+            return;
+        }
+        if (lua_isnil(L, -2) || (lua_type(L, -2) == LUA_TNUMBER && !lua_rawequal(L, -2, -2))) { lua_pop(L, 2); continue; } // not possible as a key
+
+        lua_settable(L, -3);
+"""))
+edit("src/pc/network/packets/packet_lua_sync_table.c",
+     ('    if (p->error) { LOG_ERROR("Packet read error"); return; }\n    smlua_set', '    if (p->error) { LOG_ERROR("Packet read error"); goto cleanup; }\n    smlua_set'))
+
+# A mod that asks about one of its pictures got it unpacked for good, 10 MB in a big lobby. It gets the
+# size, and something that stands for the picture; the pixels are unpacked for whoever really reads them.
+edit("data/dynos_mgr_tex.cpp",
+     ("        if (aPtr == (void *) _Node->mData->mRawData.begin()) {\n", "        if (aPtr == (void *) _Node->mData->mRawData.begin() || aPtr == (void *) _Node->mData) {\n"),
+     ("            if (_Data->mRawData.begin() == NULL) {\n                u8 *_RawData", """            if (_Data->Packed() && !_Data->mFile) {
+                if (!stbi_info_from_memory(_Data->mPngData.begin(), _Data->mPngData.Count(), &_Data->mRawWidth, &_Data->mRawHeight, NULL)) {
+                    PrintError("Attempted to load corrupted tex file: %s", aTexName);
+                    return false;
+                }
+                _Data->mRawFormat = G_IM_FMT_RGBA;
+                _Data->mRawSize   = G_IM_SIZ_32b;
+                CONVERT_TEXINFO(aTexName);
+                aOutTexInfo->texture = (const Texture *) _Data;
+                return true;
+            }
+            if (_Data->mRawData.begin() == NULL) {
+                u8 *_RawData"""),
+     ("        auto& _Data = node->mData;\n        DynOS_Tex_KeepPixels(_Data);\n        CONVERT_TEXINFO(node->mName.begin());\n", """        auto& _Data = node->mData;
+        bool _Stands = aTex == (const Texture *) _Data && _Data->Packed();
+        if (!_Stands) { DynOS_Tex_KeepPixels(_Data); }
+        CONVERT_TEXINFO(node->mName.begin());
+        if (_Stands) { aOutTexInfo->texture = aTex; }
+"""),
+     ("bool DynOS_Tex_GetFromData(const Texture *aTex, struct TextureInfo* aOutTexInfo) {\n", """// The pixels, if aTex only stands for a picture
+u8 *DynOS_Tex_PixelsOf(const Texture *aTex) {
+    for (auto &customTex : DynosCustomTexs()) {
+        auto& _Data = customTex.second->mData;
+        if (aTex != (const Texture *) _Data) { continue; }
+        DynOS_Tex_KeepPixels(_Data);
+        return DynOS_Tex_ConvertToRGBA32(_Data->mRawData.begin(), _Data->mRawData.Count(), _Data->mRawFormat, _Data->mRawSize, NULL);
+    }
+    return NULL;
+}
+
+bool DynOS_Tex_GetFromData(const Texture *aTex, struct TextureInfo* aOutTexInfo) {
+"""))
+edit("data/dynos_c.cpp", ("u8 *dynos_texture_convert_to_rgba32(const Texture *tex, u32 width, u32 height, u8 fmt, u8 siz) {\n", """u8 *DynOS_Tex_PixelsOf(const Texture *aTex);
+u8 *dynos_texture_convert_to_rgba32(const Texture *tex, u32 width, u32 height, u8 fmt, u8 siz) {
+    u8 *pixels = DynOS_Tex_PixelsOf(tex);
+    if (pixels) { return pixels; }
+"""))
 
 # zlib asks for 260 KB per packet and gives it back. Keeping it is quicker, and packets still go out when
 # memory is short.
