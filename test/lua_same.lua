@@ -14,6 +14,9 @@ p(string.pack, "<I2"); p(string.pack, 5, 5)
 for _, t in ipairs{{}, {1}, {1, 2, 3}, {mi, ma, 0, -5}, {1.5, 2, "a", 2.0, "", 1e100}, {1, {}, 2}, {1, nil, 3}, {true}} do p(table.concat, t); p(table.concat, t, ","); p(table.concat, t, ", ", 2); p(table.concat, t, "x", 1, 2); p(table.concat, t, "-", 1, 5) end
 local big = {} for i = 1, 5000 do big[i] = i * 7919 - 9000000 end print(#table.concat(big, ","), table.concat(big, ","):sub(-60))
 print(table.concat(setmetatable({}, {__index = function(_, i) return i * 2 end, __len = function() return 6 end}), "|"))
+-- the older functions that coopdx has
+for _, f in ipairs{"cosh", "sinh", "tanh", "pow", "frexp", "ldexp", "log10", "atan2"} do assert(math[f], f) end
+print(math.atan2(1, 2), math.pow(2, 10), math.pow(2.5, 3), math.ldexp(1.5, 4), math.frexp(10), math.log10(1000), bit32.band(12, 10), bit32.arshift(-8, 1))
 -- lists
 local log = {}
 local w = setmetatable({1, 2, 3, nil, 5}, {__index = function(_, k) return "get" .. tostring(k) end, __newindex = function(t, k, x) log[#log + 1] = tostring(k) .. "=" .. tostring(x) rawset(t, k, x) end})
