@@ -11,7 +11,7 @@ DIRS="src src/engine src/game src/audio src/menu src/buffers actors levels bin d
 { ls "$R"/game/ps3/*.c "$R"/ps3/compat/ps3compat.c "$R"/gen/src/*.c "$R"/gen/src/*.cpp; ls "$R"/ext/lua/src/*.c | grep -vE '/(lua|luac)\.c$'; } >> "$O/files"
 export O R CCACHE=$(command -v ccache)
 if [ "$MODE" != link ]; then
-bash "$R/tools/build-spu.sh" "$R" "$O" > "$O/spu.log" 2>&1 || { cat "$O/spu.log"; exit 1; }
+{ bash "$R/tools/build-spu.sh" "$R" "$O" tex_spu && bash "$R/tools/build-spu.sh" "$R" "$O" geo_spu; } > "$O/spu.log" 2>&1 || { cat "$O/spu.log"; exit 1; }
 # biggest files first, dealt out in turn, so the parts take about as long as each other
 xargs ls -S < "$O/files" | awk -v p="$PART" -v n="$PARTS" '(NR-1)%n==p%n' > "$O/part"
 export FLAGS="-O2 -g1 -w -mcpu=cell -mminimal-toc -fno-strict-aliasing -fwrapv -fsigned-char -include $R/ps3/compat/ps3compat.h -I$R/ps3/compat -I$R/ps3 -I$R/ps3/sdl -I$R/game/ps3 -I$O -DLLONG_MAX=__LONG_LONG_MAX__ -DLLONG_MIN=-__LONG_LONG_MAX__-1LL -DULLONG_MAX=__LONG_LONG_MAX__*2ULL+1ULL -Iinclude -Ibuild/us_pc -Ibuild/us_pc/include -Isrc -I. -Isound -Ilib/lua/include -Ilib/coopnet/include -I$PSL1GHT/ppu/include -I$PS3DEV/portlibs/ppu/include -DVERSION_US=1 -DF3DEX_GBI_2E=1 -DF3DEX_GBI_SHARED=1 -DNON_MATCHING=1 -DAVOID_UB=1 -DCOOPNET -DTARGET_PS3=1 -D_LANGUAGE_C -DNO_SEGMENTED_MEMORY -DPS3_THREAD_STACK=1048576 -DMA_NO_RUNTIME_LINKING -DMA_NO_DEVICE_IO -DMA_NO_RESOURCE_MANAGER -DMA_NO_GENERATION -DMA_NO_ENCODING -DSTB_VORBIS_BIG_ENDIAN -DJSON_HAS_FILESYSTEM=0 -DJSON_HAS_EXPERIMENTAL_FILESYSTEM=0"

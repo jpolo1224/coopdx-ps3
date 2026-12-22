@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <rsx/nv40.h>
+#include "geo_jobs.h"
 #include "tex_packs.h"
 #include "rsx_video.h"
 #include "rsx_fp.h"
@@ -537,7 +538,7 @@ static void unbind_attrs(uint32_t used) {
 }
 
 static void draw_done(void) { // let the GPU start on it while the rest of the frame is being written
-    if (++sDrawsSinceFlush >= 16) { rsxFlushBuffer(gRsx); sDrawsSinceFlush = 0; }
+    if (++sDrawsSinceFlush >= 16) { rsx_video_submit(); sDrawsSinceFlush = 0; }
 }
 
 // The other half of gfx_gpu.h
@@ -641,10 +642,10 @@ static void gfx_rsx_start_frame(void) {
     sState.attr_mask = 0xFFFF;
 }
 
-static void gfx_rsx_end_frame(void) {}
+static void gfx_rsx_end_frame(void) { geo_jobs_wait(); } // the game may change its points after this
 static void gfx_rsx_finish_render(void) {}
 static const char *gfx_rsx_get_name(void) { return "RSX"; }
-static void gfx_rsx_shutdown(void) { rsx_video_finish(); }
+static void gfx_rsx_shutdown(void) { rsx_video_finish(); geo_jobs_stop(); }
 
 struct GfxRenderingAPI gfx_rsx_api = {
     gfx_rsx_z_is_from_0_to_1,

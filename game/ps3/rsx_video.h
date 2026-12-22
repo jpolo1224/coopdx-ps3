@@ -18,6 +18,7 @@ bool rsx_video_quit_requested(void);
 extern void (*gRsxSystemEvent)(uint64_t status); // system events, from inside rsx_video_end_frame
 
 // Call before writing a batch of commands (a draw with all its state).
+void rsx_video_submit(void);
 void rsx_video_make_room(void);
 
 // Space for this frame's vertices, in GPU memory.
@@ -30,7 +31,7 @@ uint32_t rsx_points_generation(void);
 uint32_t rsx_points_used(void);
 bool rsx_points_fit(uint32_t count);
 void rsx_points_restart(void); // waits for the GPU
-uint32_t *rsx_points_alloc(uint32_t count);
+uint32_t rsx_points_write(const void *vertices, uint32_t count, uint32_t number); // the first one's place
 uint32_t rsx_points_offset(uint32_t first);
 
 // Copies the current back buffer into main memory (0xXXRRGGBB, top row first) and waits for it.

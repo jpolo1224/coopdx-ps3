@@ -2,6 +2,7 @@
 // Points go to graphics memory as they are, with the number of a block of constants that holds the matrix,
 // lights and fog that were set when they were loaded. Triangles become three numbers each.
 // rsx_vp.c does with them what gfx_quick_vertex and gfx_quick_tri1 do on the processor.
+#include "geo_jobs.h"
 #include "rsx_vp.h"
 
 // in gfx_rsx.c
@@ -9,7 +10,7 @@ uint32_t rsx_points_generation(void);  // changes when points written earlier ar
 uint32_t rsx_points_used(void);
 bool rsx_points_fit(uint32_t count);
 void rsx_points_restart(void);
-uint32_t *rsx_points_alloc(uint32_t count);
+uint32_t rsx_points_write(const void *vertices, uint32_t count, uint32_t number); // the first one's place
 void rsx_points_block(uint32_t number, const float block[VP_BLOCK_VECTORS][4]);
 void rsx_points_draw(const float draw[VP_DRAW_VECTORS][4], uint32_t base, const uint16_t *indices, uint32_t count, int cull);
 
@@ -17,13 +18,6 @@ void rsx_points_draw(const float draw[VP_DRAW_VECTORS][4], uint32_t base, const 
 #define GPU_REUSE 12        // a point's block may be this old; what is older gets a new one
 #define GPU_BATCH 20        // new blocks before a draw has to go out. These two together fill VP_BLOCKS
 #define GPU_INDICES (3 * 2048)
-
-// two shorts as they lie in memory
-#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-#define POINT_SHORTS(a, b) ((uint32_t) (a) << 16 | (b))
-#else
-#define POINT_SHORTS(a, b) ((uint32_t) (b) << 16 | (a))
-#endif
 
 struct GpuSlot {
     const Vtx *source;
@@ -161,26 +155,8 @@ static uint32_t OPTIMIZE_O3 gfx_gpu_write(const Vtx *vertices, size_t count, uin
         rsx_points_restart();
         sGpu.linked = false;
     }
-    const uint32_t at = rsx_points_used();
-    // A point is a Vtx with its flag replaced by the block's number, and its color two bytes further on
     _Static_assert(sizeof(Vtx) == 24, "a Vtx is three times eight bytes");
-    typedef uint64_t __attribute__((may_alias)) Eight;
-    const uint64_t number = epoch % VP_BLOCKS * VP_BLOCK_VECTORS;
-    const Eight *from = (const Eight *) vertices, *end = from + count * 3;
-    Eight *to = (Eight *) rsx_points_alloc(count);
-    for (; from < end; from += 3, to += 3) {
-        __builtin_prefetch(from + 48); // three lines ahead
-        const uint64_t a = from[0], b = from[1], c = from[2];
-        to[0] = a;
-#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-        to[1] = (b & ~0xFFFF0000ull) | number << 16;
-        to[2] = (c & 0xFFFFull << 48) | (c >> 16 & 0xFFFFFFFFull);
-#else
-        to[1] = (b & ~(0xFFFFull << 32)) | number << 32;
-        to[2] = (c & 0xFFFFull) | (c >> 16 & 0xFFFFFFFFull) << 32;
-#endif
-    }
-    return at;
+    return rsx_points_write(vertices, count, epoch % VP_BLOCKS * VP_BLOCK_VECTORS);
 }
 
 static void gfx_gpu_begin(void) { // points from the last list are not to be read again

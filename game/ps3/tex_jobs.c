@@ -37,9 +37,7 @@ int tex_convert_ppu(const uint8_t *png, uint32_t size, uint8_t *to, struct TexCo
 }
 
 static bool start_spus(int n) {
-    static bool started;
-    if (!started && sysSpuInitialize(6, 0)) return false;
-    started = true;
+    sysSpuInitialize(6, 0); // says no if the geometry was first, which is fine
     if (sysSpuImageImport(&sImage, tex_spu_bin, 0)) return false;
     sysSpuThreadGroupAttribute group = { 8, "texture", 0, { 0 } };
     if (sysSpuThreadGroupCreate(&sGroup, n, 200, &group)) { sysSpuImageClose(&sImage); return false; }

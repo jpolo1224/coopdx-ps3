@@ -53,7 +53,7 @@ uint32_t rsx_points_generation(void) { return sGen; }
 uint32_t rsx_points_used(void) { return sUsed; }
 bool rsx_points_fit(uint32_t n) { return sUsed + n <= (sTiming ? 90000 : 9000); } // small, so running out is tested too
 void rsx_points_restart(void) { sUsed = 0; sGen++; if (!sTiming) memset(sPoints, 0x7F, sizeof(sPoints)); }
-uint32_t *rsx_points_alloc(uint32_t n) { uint32_t *p = sPoints[sUsed]; sUsed += n; return p; }
+uint32_t rsx_points_write(const void *v, uint32_t n, uint32_t number) { geo_convert((GeoEight *) sPoints[sUsed], v, n, number); sUsed += n; return sUsed - n; }
 void rsx_points_block(uint32_t n, const float b[VP_BLOCK_VECTORS][4]) { memcpy(sConst[VP_CONST_BLOCKS + n * VP_BLOCK_VECTORS], b, VP_BLOCK_VECTORS * 16); }
 void rsx_points_draw(const float d[VP_DRAW_VECTORS][4], uint32_t base, const uint16_t *ix, uint32_t count, int cull) {
     if (sTiming) return;

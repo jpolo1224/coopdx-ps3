@@ -1,7 +1,7 @@
 name: gfxtest
 on:
   push:
-    paths: ['gfxtest/**', 'gfxtest.mk', 'game/ps3/**', 'test/pc_reference.h', 'tools/patch-game.py', 'ps3/**', '.github/workflows/gfxtest.yml']
+    paths: ['gfxtest/**', 'gfxtest.mk', 'spu/geo_spu.c', 'tools/build-spu.sh', 'game/ps3/**', 'test/pc_reference.h', 'tools/patch-game.py', 'ps3/**', '.github/workflows/gfxtest.yml']
   workflow_dispatch:
 jobs:
   ps3:
@@ -16,7 +16,9 @@ jobs:
           python3 tools/patch-game.py ext/sm64coopdx
       - name: Build
         shell: bash
-        run: make -f gfxtest.mk pkg -k 2>&1 | tee build.log; test -f coopdx-gfx-test.pkg
+        run: |
+          mkdir -p build-gfx
+          { bash tools/build-spu.sh "$PWD" "$PWD/build-gfx" geo_spu && make -f gfxtest.mk pkg -k; } 2>&1 | tee build.log; test -f coopdx-gfx-test.pkg
       - uses: actions/upload-artifact@v4
         if: always()
         with:

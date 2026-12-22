@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include <sysutil/video.h>
 #include <sysutil/sysutil.h>
+#include "geo_jobs.h"
 #include "rsx_video.h"
 
 // Main memory the GPU can see: the library's small command buffer, ours, then the read-back copy.
@@ -43,9 +44,35 @@ static void on_system_event(u64 status, u64 param, void *user) {
     if (status == SYSUTIL_EXIT_GAME) sQuit = true;
 }
 
+// Commands up to here are not sent yet, as an SPU is still writing points they use
+static uint32_t sAheadPut, sAheadJobs;
+
+// Sends all commands, once the points they use are there
+static void flush(void) {
+    geo_jobs_wait();
+    sAheadPut = 0;
+    rsxFlushBuffer(gRsx);
+}
+
+// Sends what can be sent without waiting, to keep the graphics chip busy
+void rsx_video_submit(void) {
+    if (sAheadPut && geo_jobs_finished(sAheadJobs)) {
+        __asm__ volatile("sync");
+        ((volatile gcmControlRegister *) gcmGetControlRegister())->put = sAheadPut;
+        sAheadPut = 0;
+    }
+    if (sAheadPut) return;
+    if (geo_jobs_finished(geo_jobs_added())) { flush(); return; }
+    u32 offset;
+    if (rsxAddressToOffset(gRsx->current, &offset)) return;
+    geo_jobs_kick();
+    sAheadPut = offset;
+    sAheadJobs = geo_jobs_added();
+}
+
 static uint32_t put_label(void) {
     rsxSetWriteBackendLabel(gRsx, LABEL, ++sLabel);
-    rsxFlushBuffer(gRsx);
+    flush();
     return sLabel;
 }
 
@@ -66,7 +93,7 @@ static void next_segment(bool first) {
     gRsx->begin = gRsx->current = sSegment[next];
     gRsx->end = sSegment[next] + SEGMENT_BYTES / 4 - 4;
     sCurrentSegment = next;
-    rsxFlushBuffer(gRsx);
+    flush();
 }
 
 void rsx_video_make_room(void) {
@@ -150,6 +177,7 @@ bool rsx_video_init(void) {
         rsxAddressToOffset(sReadBack, &sReadBackOffset);
     }
 #endif
+    geo_jobs_init();
     sysUtilRegisterCallback(0, on_system_event, NULL);
     gcmResetFlipStatus();
     set_target(sBack);
@@ -173,10 +201,11 @@ void rsx_video_end_frame(void) {
     gcmResetFlipStatus();
     sFrameLabel[sBack] = put_label();
     gcmSetFlip(gRsx, sBack);
-    rsxFlushBuffer(gRsx);
+    flush();
     gcmSetWaitFlip(gRsx);
     sFlipPending = true;
     sBack ^= 1;
+    geo_jobs_report();
     sysUtilCheckCallback();
 }
 
@@ -203,10 +232,11 @@ void rsx_points_restart(void) {
     sPointsGeneration++;
 }
 
-uint32_t *rsx_points_alloc(uint32_t count) {
-    uint32_t *p = sPoints[sBack] + sPointsUsed * RSX_POINT_WORDS;
+uint32_t rsx_points_write(const void *vertices, uint32_t count, uint32_t number) {
+    const uint32_t first = sPointsUsed;
+    geo_jobs_copy(sPoints[sBack] + first * RSX_POINT_WORDS, vertices, count, number);
     sPointsUsed += count;
-    return p;
+    return first;
 }
 
 const uint32_t *rsx_video_read_back(void) {

@@ -14,7 +14,7 @@ jobs:
         run: |
           command -v python3 || (apt-get update -qq && apt-get install -y -qq python3) | tail -1
           mkdir -p build-tex
-          { bash tools/build-spu.sh "$PWD" "$PWD/build-tex" && make -f textest.mk pkg; } 2>&1 | tee build.log
+          { bash tools/build-spu.sh "$PWD" "$PWD/build-tex" tex_spu && make -f textest.mk pkg; } 2>&1 | tee build.log
           test -f coopdx-tex-test.pkg
       - uses: actions/upload-artifact@v4
         if: always()
