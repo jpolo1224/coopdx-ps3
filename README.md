@@ -95,6 +95,6 @@ PS3 port by [jpolo1224](https://github.com/jpolo1224).
 
 ## Licenses
 
-CoopNet is licensed under AGPL-3.0 and libjuice under MPL-2.0. Every other project above keeps its own license and copyright.
+The code of this port is licensed under [AGPL-3.0](LICENSE), the same license as CoopNet. libjuice is licensed under MPL-2.0. Every other project above keeps its own license and copyright.
 
 This is a free fan project. It is not affiliated with or endorsed by Nintendo, Sony or the Coop Deluxe Team.
