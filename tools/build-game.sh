@@ -28,7 +28,7 @@ fi
 [ "$MODE" = compile ] && exit 0
 n=$(ls "$O"/*.o | wc -l); [ "$n" = "$(wc -l < "$O/files")" ] || { echo "== $n objects for $(wc -l < "$O/files") files"; exit 1; }
 ls "$O"/*.o > "$O/objs"
-"$PS3DEV"/ppu/bin/ppu-g++ -mcpu=cell -mhard-float -fmodulo-sched -ffunction-sections -fdata-sections -Wl,-Map,"$O/coopdx.map" -o "$R/coopdx.elf" @"$O/objs" \
+"$PS3DEV"/ppu/bin/ppu-g++ -mcpu=cell -mhard-float -fmodulo-sched -ffunction-sections -fdata-sections -Wl,-Map,"$O/coopdx.map" -Wl,--wrap=fopen -o "$R/coopdx.elf" @"$O/objs" \
   -L"$PSL1GHT/ppu/lib" -L"$PS3DEV/portlibs/ppu/lib" -lrsx -lgcm_sys -lio -laudio -lnetctl -lnet -lsysmodule -lsysutil -lz -lrt -llv2 -lm > "$O/link.log" 2>&1
 rc=$?
 if [ $rc != 0 ]; then echo "== link failed"; grep -oE "undefined reference to .*|cannot find .*|relocation truncated.*|multiple definition of [^;]*" "$O/link.log" | sort | uniq -c | sort -rn | head -80; tail -5 "$O/link.log"; exit 1; fi

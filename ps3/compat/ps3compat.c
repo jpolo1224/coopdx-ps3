@@ -342,3 +342,12 @@ int pthread_attr_setinheritsched(pthread_attr_t *a, int inherit) { (void)a; (voi
 int sched_getscheduler(pid_t pid) { (void)pid; return -1; }
 int sched_get_priority_min(int policy) { (void)policy; return -1; }
 int sched_get_priority_max(int policy) { (void)policy; return -1; }
+
+/* The C library reads and writes files 1 KB at a time, and each piece is a trip to the system: a texture
+ * took about 170 of them. The linker sends every fopen() here (--wrap=fopen). */
+FILE *__real_fopen(const char *path, const char *mode);
+FILE *__wrap_fopen(const char *path, const char *mode) {
+	FILE *f = __real_fopen(path, mode);
+	if (f) setvbuf(f, NULL, _IOFBF, 32 * 1024);
+	return f;
+}
