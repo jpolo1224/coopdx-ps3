@@ -271,6 +271,10 @@ static void spare_memory(u32 available) {
 static void log_memory(void) {
     static u32 frame, lowest = 0xffffffff;
     if (frame++ % 60) return;
+#ifdef MEMTRACK
+    extern void memtrack_start(void);
+    memtrack_start();
+#endif
     u32 now = ps3_free_memory();
     spare_memory(now);
     if (frame % 3600 == 61) ps3_log_memory("now");

@@ -967,11 +967,13 @@ static struct ModAudio* find_mod_audio(const char *filepath) {
 # no longer fits. What only the loading needed is cleared away after each mod.
 edit("src/pc/lua/smlua.c",
      ("int smlua_load_script(struct Mod* mod, struct ModFile* file, u16 remoteIndex, bool isModInit) {\n", """extern u32 ps3_free_memory(void);
+extern void network_still_loading(void);
 
 struct ScriptText { FILE *file; char part[16 * 1024]; };
 
 static const char *smlua_read_script(UNUSED lua_State *L, void *data, size_t *size) {
     struct ScriptText *text = data;
+    network_still_loading();
     *size = f_read(text->part, 1, sizeof(text->part), text->file);
     return *size ? text->part : NULL;
 }
@@ -1003,14 +1005,19 @@ static int smlua_load_script_now(struct Mod* mod, struct ModFile* file, u16 remo
      # While a script loads, Lua clears away what is no longer used much sooner: a character pack with 500
      # animations then needs 49 MB instead of 133 MB, in the same time.
      ("        LOG_LUA(\"Failed to execute lua script '%s'.\", file->cachedPath);\n    }\n", "        LOG_LUA(\"Failed to execute lua script '%s'.\", file->cachedPath);\n        if (rc == LUA_ERRMEM) { printf(\"mods: no memory left for this script, %u MB free\\n\", ps3_free_memory() >> 20); }\n    }\n"),
-     ("void smlua_init(void) {\n", """int smlua_load_script(struct Mod* mod, struct ModFile* file, u16 remoteIndex, bool isModInit) {
+     ("void smlua_init(void) {\n", """static void smlua_loading_hook(UNUSED lua_State *L, UNUSED lua_Debug *ar) { network_still_loading(); }
+
+int smlua_load_script(struct Mod* mod, struct ModFile* file, u16 remoteIndex, bool isModInit) {
     lua_State* L = gLuaState;
     // Lua goes on with these while playing: it clears up when it has grown by a fifth, not when it has doubled.
     lua_gc(L, LUA_GCSETPAUSE, 120);
     lua_gc(L, LUA_GCSETSTEPMUL, 1000);
     int pause = lua_gc(L, LUA_GCSETPAUSE, 110);
     int speed = lua_gc(L, LUA_GCSETSTEPMUL, 4000);
+    static int depth = 0;
+    if (!depth++) { lua_sethook(L, smlua_loading_hook, LUA_MASKCOUNT, 200000); }
     int rc = smlua_load_script_now(mod, file, remoteIndex, isModInit);
+    if (!--depth) { lua_sethook(L, NULL, 0, 0); }
     lua_gc(L, LUA_GCSETPAUSE, pause);
     lua_gc(L, LUA_GCSETSTEPMUL, speed);
     return rc;
@@ -1044,6 +1051,74 @@ edit("src/pc/lua/utils/smlua_anim_utils.c",
 
 void smlua_anim_util_set_animation(struct Object *obj, const char *name) {
 """))
+
+# Leaving a lobby: coopdx forgets the custom characters of its mods without freeing them, and frees only the
+# shell of custom levels. A big lobby left 32 MB behind. What is still on screen for a moment is freed
+# three seconds later, when the level has been loaded again.
+edit("data/dynos.cpp.h", ("void DynOS_Gfx_Free(GfxData *aGfxData);\n", "void DynOS_Gfx_Free(GfxData *aGfxData);\nvoid DynOS_Gfx_FreeLater(GfxData *aGfxData);\n"))
+edit("data/dynos_main.cpp",
+     ("void DynOS_Mod_Update() {\n", """static std::vector<std::pair<GfxData *, int>> sDynosFreeLater;
+extern "C" void gfx_texture_cache_forget(void);
+extern "C" void ps3_log_memory(const char *when);
+
+void DynOS_Gfx_FreeLater(GfxData *aGfxData) {
+    if (aGfxData) { sDynosFreeLater.push_back({ aGfxData, 90 }); }
+}
+
+static void DynOS_Gfx_FreeNow() {
+    size_t _Kept = 0, _Count = sDynosFreeLater.size();
+    for (auto &_Later : sDynosFreeLater) {
+        if (--_Later.second > 0) { sDynosFreeLater[_Kept++] = _Later; } else { DynOS_Gfx_Free(_Later.first); }
+    }
+    if (_Kept == _Count) { return; }
+    sDynosFreeLater.resize(_Kept);
+    gfx_texture_cache_forget(); // new pictures may get the addresses of these
+    ps3_log_memory("lobby cleared");
+}
+
+void DynOS_Mod_Update() {
+    if (!sDynosFreeLater.empty()) { DynOS_Gfx_FreeNow(); }
+"""))
+edit("data/dynos_mgr_actor.cpp",
+     ("""        DynOS_Actor_Invalid(pair.second, MOD_PACK_INDEX);
+    }
+    _DynosCustomActors.clear();
+""", """        auto it = DynosValidActors().find(pair.second);
+        GfxData *_GfxData = (it != DynosValidActors().end() && it->second.mPackIndex == MOD_PACK_INDEX) ? it->second.mGfxData : NULL;
+        DynOS_Actor_Invalid(pair.second, MOD_PACK_INDEX);
+        DynOS_Gfx_FreeLater(_GfxData);
+    }
+    _DynosCustomActors.clear();
+"""),
+     ("            DynOS_Gfx_Free(actorGfx.mGfxData);\n            _ValidActors.erase(it++);\n", "            DynOS_Tex_Invalid(actorGfx.mGfxData);\n            DynOS_Gfx_FreeLater(actorGfx.mGfxData);\n            _ValidActors.erase(it++);\n"))
+edit("data/dynos_mgr_lvl.cpp", ("            DynOS_Tex_Invalid(pair.second);\n            Delete(pair.second);\n", "            DynOS_Tex_Invalid(pair.second);\n            DynOS_Gfx_FreeLater(pair.second);\n"))
+edit("src/pc/gfx/gfx_pc.c", ("void gfx_texture_cache_clear(void) {\n", """void gfx_texture_cache_forget(void) {
+    memset(gfx_texture_cache.hashmap, 0, sizeof(gfx_texture_cache.hashmap));
+    gfx_texture_cache.pool_pos = 0; // the textures themselves are used again
+}
+
+void gfx_texture_cache_clear(void) {
+"""))
+
+# Loading big mods can take longer than the 15 seconds after which a host drops a silent player.
+edit("src/pc/network/packets/packet_join.c",
+     ("void network_receive_join(struct Packet* p) {\n", """void network_still_loading(void) {
+    static f32 last = 0;
+    f32 now = clock_elapsed();
+    if (gNetworkType != NT_CLIENT || !gNetworkPlayerServer || !gNetworkPlayerServer->connected) { return; }
+    gNetworkPlayerServer->lastReceived = now; // nothing is read meanwhile
+    if (now - last < 2) { return; }
+    last = now;
+    network_send_keep_alive(gNetworkPlayerServer->localIndex);
+}
+
+void network_receive_join(struct Packet* p) {
+"""))
+edit("data/dynos_bin_actor.cpp", ("""        PrintInfo("Loading actor '%s' from file: %s", aActorName, aFilename.c_str());\n""", """        PrintInfo("Loading actor '%s' from file: %s", aActorName, aFilename.c_str());\n        network_still_loading();\n"""),
+     ('#include "dynos.cpp.h"\n', '#include "dynos.cpp.h"\nextern "C" void network_still_loading(void);\n'))
+
+# A mod whose script did not load has no table of its own. A host's settings for it ended the game.
+edit("src/pc/lua/smlua_sync_table.c", ("    lua_remove(L, -2); // remove global table\n    int fileGlobalIndex = lua_gettop(L);\n", "    lua_remove(L, -2); // remove global table\n    if (lua_type(L, -1) != LUA_TTABLE) { lua_pop(L, 1); return; }\n    int fileGlobalIndex = lua_gettop(L);\n"))
 
 # zlib asks for 260 KB per packet and gives it back. Keeping it is quicker, and packets still go out when
 # memory is short.

@@ -12,12 +12,14 @@ void *__real_memalign(size_t a, size_t n); void __real_free(void *p);
 extern int luaL_newstate(void);
 
 #define BLOCKS (1u << 18)
-#define SITES 2048
+#define SITES 8192
 #define DEPTH 5
 static struct { uint32_t at, size, site; } sBlock[BLOCKS];
 static struct { uint32_t from[DEPTH]; int32_t bytes, count, bytesThen, countThen; } sSite[SITES];
 static uint32_t sBlocks, sSites, sLost;
 static volatile int sLock;
+static volatile int sOn; // starting up alone uses thousands of places once
+void memtrack_start(void) { sOn = 1; }
 
 static void lock(void) { while (__sync_lock_test_and_set(&sLock, 1)) sysUsleep(30); }
 static void unlock(void) { __sync_lock_release(&sLock); }
@@ -42,7 +44,7 @@ static uint32_t site(uint64_t *frame) {
 }
 
 static void add(void *p, size_t n, uint64_t *frame) {
-    if (!p) return;
+    if (!p || !sOn) return;
     lock();
     uint32_t s = site(frame);
     if (s == SITES || sBlocks > BLOCKS / 4 * 3) sLost += n;
@@ -57,7 +59,7 @@ static void add(void *p, size_t n, uint64_t *frame) {
 
 static void drop(void *p) {
     uint32_t at = (uint32_t)(uintptr_t) p;
-    if (!at) return;
+    if (!at || !sOn) return;
     lock();
     uint32_t i = place(at);
     while (sBlock[i].at && sBlock[i].at != at) i = (i + 1) & (BLOCKS - 1);
