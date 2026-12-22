@@ -23,7 +23,7 @@ void system_give(void *p) { for (int i = 0; i < 4096; i++) if (given[i].p == p) 
 void *__real_malloc(size_t n) { void *p = malloc(n); heapCount += !!p; return p; }
 void *__real_calloc(size_t a, size_t b) { void *p = calloc(a, b); heapCount += !!p; return p; }
 void *__real_realloc(void *p, size_t n) { if (!p) heapCount++; else if (!n) heapCount--; return realloc(p, n); }
-void *__real_memalign(size_t a, size_t n) { void *p; if (posix_memalign(&p, a, n)) return NULL; heapCount++; return p; }
+void *memalign(size_t a, size_t n) { void *p; if (posix_memalign(&p, a, n)) return NULL; heapCount++; return p; }
 void __real_free(void *p) { if (p) { heapCount--; free(p); } }
 #ifdef __APPLE__
 size_t malloc_usable_size(void *p) { return malloc_size(p); }

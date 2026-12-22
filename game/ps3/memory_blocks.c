@@ -24,7 +24,7 @@ static void system_wait(void) { sysUsleep(30); }
 #endif
 
 void *__real_malloc(size_t n); void *__real_calloc(size_t a, size_t b); void *__real_realloc(void *p, size_t n);
-void *__real_memalign(size_t a, size_t n); void __real_free(void *p);
+void *memalign(size_t a, size_t n); void __real_free(void *p);
 
 // ---------------------------------------------------------------- big blocks
 #define BIG (256 * 1024)
@@ -144,7 +144,7 @@ static Page *new_page(void) {
         uint8_t *at = system_get(size);
         int fromHeap = !at;
         // nothing left there: the pieces in the heap will do, whatever their size
-        while (!at && size >= PAGE) { at = __real_memalign(PAGE, size); if (!at) size /= 4; }
+        while (!at && size >= PAGE) { at = memalign(PAGE, size); if (!at) size /= 4; }
         if (!at) return NULL;
         best = &sChunk[i];
         *best = (Chunk) { NULL, at, size / PAGE, size / PAGE, fromHeap };
