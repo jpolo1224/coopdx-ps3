@@ -55,9 +55,9 @@ struct TexCodec {
     uint16_t lcount[16], dcount[16], lsym[288], dsym[32];
     uint8_t in[TC_IN] __attribute__((aligned(128)));
     uint8_t window[TC_WINDOW] __attribute__((aligned(128)));
-    uint8_t row_mem[2][TC_MAX_SIDE * 8 + 16] __attribute__((aligned(16)));
+    uint8_t row_mem[2][TC_MAX_SIDE * 8 + 32] __attribute__((aligned(16)));
     uint8_t pixels[TC_MAX_SIDE * 4 * 4 * 2 + 1024] __attribute__((aligned(128)));
-    uint8_t wide[3][TC_MAX_SIDE * 4] __attribute__((aligned(16))); // for stretching: a row as read, and the last two
+    uint8_t wide[3][TC_MAX_SIDE * 4 + 16] __attribute__((aligned(16))); // for stretching: a row as read, and the last two
     uint8_t blocks[TC_KEEP_SIDE / 4 * 16] __attribute__((aligned(128)));
 };
 
@@ -500,25 +500,94 @@ static void tc_stretch(struct TexCodec *c, int y) {
     }
 }
 
-// The Paeth filter for pixels of 3 or 4 bytes, a pixel at a time
-static void tc_paeth_row(uint8_t *r, const uint8_t *p, int n, int b) {
-    tc_i4 left = { 0, 0, 0, 0 }, corner = left, byte = { 255, 255, 255, 255 };
-    for (int i = 0; i < n; i += b) {
-        tc_i4 up = { p[i], p[i + 1], p[i + 2], p[i + b - 1] }, raw = { r[i], r[i + 1], r[i + 2], r[i + b - 1] };
-        tc_i4 x = up - corner, y = left - corner, z = x + y, sx = x >> 31, sy = y >> 31, sz = z >> 31;
-        x = (x ^ sx) - sx; y = (y ^ sy) - sy; z = (z ^ sz) - sz;
-        tc_i4 not_left = (tc_i4) (x > y) | (tc_i4) (x > z), not_up = (tc_i4) (y > z);
-        tc_i4 from = (left & ~not_left) | (not_left & ((up & ~not_up) | (corner & not_up)));
-        left = (raw + from) & byte;
-        corner = up;
-        r[i] = left[0]; r[i + 1] = left[1]; r[i + 2] = left[2];
-        if (b == 4) r[i + 3] = left[3];
+// Rows of 3 and 4 byte pixels, by far the most common, are worked on as whole pixels: one of 3 bytes
+// first gets an empty fourth. Every channel is filtered by itself, so that changes nothing for the rest.
+static inline uint32_t tc_add_bytes(uint32_t a, uint32_t b) { return ((a & 0x7F7F7F7F) + (b & 0x7F7F7F7F)) ^ ((a ^ b) & 0x80808080); }
+#ifdef __SPU__
+static inline tc_i4 tc_spread(uint32_t v) {
+    const vec_uchar16 to = { 128, 128, 128, 0, 128, 128, 128, 1, 128, 128, 128, 2, 128, 128, 128, 3 };
+    vec_uint4 w = spu_promote(v, 0);
+    return (tc_i4) spu_shuffle(w, w, to);
+}
+static inline uint32_t tc_gather(tc_i4 v) { // the lowest byte of each
+    const vec_uchar16 to = { 3, 7, 11, 15, 3, 7, 11, 15, 3, 7, 11, 15, 3, 7, 11, 15 };
+    return spu_extract((vec_uint4) spu_shuffle((vec_uint4) v, (vec_uint4) v, to), 0);
+}
+#else
+static inline tc_i4 tc_spread(uint32_t v) { return (tc_i4) { v & 255, v >> 8 & 255, v >> 16 & 255, v >> 24 }; }
+static inline uint32_t tc_gather(tc_i4 v) { return (v[0] & 255) | (v[1] & 255) << 8 | (v[2] & 255) << 16 | (uint32_t) (v[3] & 255) << 24; }
+#endif
+
+#ifdef __clang__
+#define TC_BYTES(a, b, ...) __builtin_shufflevector(a, b, __VA_ARGS__)
+#else
+#define TC_BYTES(a, b, ...) __builtin_shuffle(a, b, (tc_b16) { __VA_ARGS__ })
+#endif
+
+// in place, from the end; pixels are rounded up to 16, which the buffer has room for
+static void tc_widen(uint8_t *row, int pixels) {
+    const tc_b16 keep = { 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0 };
+    for (int k = (pixels + 15) / 16 - 1; k >= 0; k--) {
+        const tc_b16 *from = (const tc_b16 *) (row + k * 48);
+        tc_b16 *to = (tc_b16 *) (row + k * 64), a = from[0], b = from[1], c = from[2];
+        to[0] = TC_BYTES(a, b, 0, 1, 2, 0, 3, 4, 5, 0, 6, 7, 8, 0, 9, 10, 11, 0) & keep;
+        to[1] = TC_BYTES(a, b, 12, 13, 14, 0, 15, 16, 17, 0, 18, 19, 20, 0, 21, 22, 23, 0) & keep;
+        to[2] = TC_BYTES(b, c, 8, 9, 10, 0, 11, 12, 13, 0, 14, 15, 16, 0, 17, 18, 19, 0) & keep;
+        to[3] = TC_BYTES(c, c, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 0, 13, 14, 15, 0) & keep;
     }
+}
+
+static int tc_filter_pixels(uint32_t *r, const uint32_t *p, int n, int filter) {
+    uint32_t left = 0;
+    switch (filter) {
+        case 0: return 1;
+        case 1:
+            for (int i = 0; i < n; i++) r[i] = left = tc_add_bytes(r[i], left);
+            return 1;
+        case 2: {
+            tc_u4 *to = (tc_u4 *) r;
+            const tc_u4 *up = (const tc_u4 *) p, low = { 0x7F7F7F7F, 0x7F7F7F7F, 0x7F7F7F7F, 0x7F7F7F7F };
+            for (int i = 0; i < (n + 3) / 4; i++) to[i] = ((to[i] & low) + (up[i] & low)) ^ ((to[i] ^ up[i]) & ~low);
+            return 1;
+        }
+        case 3:
+            for (int i = 0; i < n; i++) {
+                uint32_t a = left, b = p[i];
+                r[i] = left = tc_add_bytes(r[i], (a & b) + ((a ^ b) >> 1 & 0x7F7F7F7F));
+            }
+            return 1;
+        case 4: {
+            tc_i4 a = { 0, 0, 0, 0 }, corner = a;
+            for (int i = 0; i < n; i++) {
+                tc_i4 up = tc_spread(p[i]);
+                tc_i4 x = up - corner, y = a - corner, z = x + y, sx = x >> 31, sy = y >> 31, sz = z >> 31;
+                x = (x ^ sx) - sx; y = (y ^ sy) - sy; z = (z ^ sz) - sz;
+                tc_i4 not_left = (tc_i4) (x > y) | (tc_i4) (x > z), not_up = (tc_i4) (y > z);
+                tc_i4 from = (a & ~not_left) | (not_left & ((up & ~not_up) | (corner & not_up)));
+                uint32_t v = tc_add_bytes(r[i], tc_gather(from));
+                r[i] = v;
+                a = tc_spread(v);
+                corner = up;
+            }
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static void tc_row(struct TexCodec *c) {
     uint8_t *r = c->row + 1, *p = c->prev + 1;
     int n = c->row_bytes, b = c->bpp, i;
+    int stretch = c->from_width != c->width || c->from_height != c->height;
+    uint8_t *to = stretch ? c->wide[0] : tc_level_row(c, 0);
+    if (c->depth == 8 && (b == 3 || b == 4)) {
+        if (b == 3) tc_widen(r, c->from_width);
+        if (!tc_filter_pixels((uint32_t *) r, (const uint32_t *) p, c->from_width, c->row[0])) { c->status = TC_DAMAGED; return; }
+        const tc_b16 solid = { 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255 }, as_is = { 0 };
+        const tc_b16 *from = (const tc_b16 *) r, add = b == 3 ? solid : as_is;
+        for (i = 0; i < (c->from_width + 3) / 4; i++) ((tc_b16 *) to)[i] = from[i] | add;
+        goto done;
+    }
     switch (c->row[0]) {
         case 0: break;
         case 1: for (i = b; i < n; i++) r[i] += r[i - b]; break;
@@ -526,14 +595,11 @@ static void tc_row(struct TexCodec *c) {
         case 3: for (i = 0; i < b; i++) r[i] += p[i] >> 1;
                 for (; i < n; i++) r[i] += (r[i - b] + p[i]) >> 1;
                 break;
-        case 4: if (b == 3 || b == 4) { tc_paeth_row(r, p, n, b); break; }
-                for (i = 0; i < b; i++) r[i] += p[i];
+        case 4: for (i = 0; i < b; i++) r[i] += p[i];
                 for (; i < n; i++) r[i] += tc_paeth(r[i - b], p[i], p[i - b]);
                 break;
         default: c->status = TC_DAMAGED; return;
     }
-    int stretch = c->from_width != c->width || c->from_height != c->height;
-    uint8_t *to = stretch ? c->wide[0] : tc_level_row(c, 0);
     int s = c->depth >> 3; // of 16 bits the high 8 come first
     for (int x = 0; x < c->from_width; x++, r += b, to += 4) {
         switch (c->type) {
@@ -544,6 +610,7 @@ static void tc_row(struct TexCodec *c) {
             case 6: to[0] = r[0]; to[1] = r[s]; to[2] = r[2 * s]; to[3] = r[3 * s]; break;
         }
     }
+done:
     r = c->row; c->row = c->prev; c->prev = r;
     c->y++;
     if (stretch) tc_stretch(c, c->y - 1);
@@ -692,7 +759,7 @@ static int tc_convert(struct TexCodec *c) {
     c->time_rows = c->time_blocks = 0;
     c->bits = c->out = c->used = c->adler_b = 0;
     c->adler_a = 1;
-    c->row = c->row_mem[0]; c->prev = c->row_mem[1];
+    c->row = c->row_mem[0] + 15; c->prev = c->row_mem[1] + 15; // the pixels after the filter byte are aligned
     for (int i = 0; i < 8; i++) if (tc_byte(c) != sign[i]) return TC_DAMAGED;
     if (tc_be32(c) != 13 || tc_be32(c) != 0x49484452) return TC_DAMAGED;
     uint32_t w = tc_be32(c), h = tc_be32(c);
@@ -710,6 +777,7 @@ static int tc_convert(struct TexCodec *c) {
     c->row_bytes = w * c->bpp;
     if (!tc_layout(c)) return TC_UNSUPPORTED;
     memset(c->prev, 0, c->row_bytes + 1);
+    memset(c->prev + 1, 0, w * 4);
     memset(c->palette, 255, sizeof(c->palette));
     for (;;) {
         uint32_t n = tc_be32(c), type = tc_be32(c);
