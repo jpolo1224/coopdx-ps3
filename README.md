@@ -5,7 +5,7 @@
 <h1 align="center">sm64coopdx for PlayStation 3</h1>
 
 <p align="center">
-  Super Mario 64 online, on your PS3, in the same lobbies as everyone on PC.
+  Super Mario 64 online, on your PS3
 </p>
 
 This is [sm64coopdx](https://github.com/coop-deluxe/sm64coopdx) v1.5.1, the online multiplayer version of the Super Mario 64 PC port, running natively on the PlayStation 3. Join a public lobby or host your own, bring your mods, and play with friends whatever they play on.
