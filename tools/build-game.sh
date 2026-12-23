@@ -45,4 +45,6 @@ ls "$O"/*.o > "$O/objs"
 rc=$?
 if [ $rc != 0 ]; then echo "== link failed"; grep -oE "undefined reference to .*|cannot find .*|relocation truncated.*|multiple definition of [^;]*" "$O/link.log" | sort | uniq -c | sort -rn | head -80; tail -5 "$O/link.log"; exit 1; fi
 grep -qa atan2 "$O"/ext_lua_src_lmathlib.c.o || { echo "FAIL Lua without its older functions"; exit 1; }
+# A PS3 stops the program at a float that is not at a multiple of 4; an emulator does not
+"$PS3DEV"/ppu/bin/ppu-objdump -d --no-show-raw-insn "$R/coopdx.elf" | python3 "$R/tools/check-floats.py" || exit 1
 "$PS3DEV"/ppu/bin/ppu-size "$R/coopdx.elf"

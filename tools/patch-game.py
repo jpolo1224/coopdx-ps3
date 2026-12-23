@@ -253,7 +253,25 @@ for t, n, a in re.findall(r"^\s+(\w+)\s+(\w+)(\[\w+\])?;$", body, re.M):
     size = {"6": 2, "s": 2, "f": 4, "2": 4}[t[-1]]
     swap.append("    packet_swap_items(&data->%s, %d, sizeof(data->%s));" % (n, size, n))
 assert len(swap) == body.count(";") - 1 - len(re.findall(r"^\s+u8 ", body, re.M)), len(swap)
-func = "#pragma pack()\n\n#if IS_BIG_ENDIAN\nstatic void swap_packet_data(struct PacketPlayerData* data) {\n" + "\n".join(swap) + "\n}\n#else\n#define swap_packet_data(data)\n#endif\n"
+# A PS3 stops the program when a float is read or written at an address that is not a multiple of 4, and this
+# struct is packed. The compiler gets that wrong for one of its floats, so they all go through bytes.
+floats = re.findall(r"^\s+f32\s+(\w+);$", body, re.M)
+for n in floats:
+    s, k = re.subn(r"^(    data->%s\s*= )(.+);$" % n, r"    wire_put(&data->%s, \2);" % n, s, flags=re.M); assert k == 1, n
+    s, k = re.subn(r"^(    .+= )data->%s;$" % n, r"\1wire_get(&data->%s);" % n, s, flags=re.M); assert k == 1, n
+assert len(floats) == 8, floats
+wire = """static f32 wire_get(const void* at) {
+    const u8* b = at;
+    union { u32 i; f32 f; } v = { .i = ((u32)b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3] };
+    return v.f;
+}
+static void wire_put(void* at, f32 value) {
+    u8* b = at;
+    union { f32 f; u32 i; } v = { .f = value };
+    b[0] = v.i >> 24; b[1] = v.i >> 16; b[2] = v.i >> 8; b[3] = v.i;
+}
+"""
+func = "#pragma pack()\n\n#if IS_BIG_ENDIAN\nstatic void swap_packet_data(struct PacketPlayerData* data) {\n" + "\n".join(swap) + "\n}\n" + wire + "#else\n#define swap_packet_data(data)\n#define wire_get(at) (*(at))\n#define wire_put(at, value) (*(at) = (value))\n#endif\n"
 for old, new in [("#pragma pack()\n", func),
                  ("    packet_write(&p, &data, sizeof(struct PacketPlayerData));\n", "    swap_packet_data(&data);\n    packet_write(&p, &data, sizeof(struct PacketPlayerData));\n"),
                  ("    packet_read(p, &data, sizeof(struct PacketPlayerData));\n", "    packet_read(p, &data, sizeof(struct PacketPlayerData));\n    swap_packet_data(&data);\n"),
