@@ -1,6 +1,7 @@
 #include <string.h>
 #include <math.h>
 #include "rsx_fp.h"
+#include "fp_tidy.h"
 #include "pc/gfx/gfx_pc.h"
 
 enum { OP_MOV = 1, OP_MUL, OP_ADD, OP_MAD, OP_DP3, OP_DP4, OP_MIN = 8, OP_MAX, OP_SLT, OP_SGE,
@@ -275,5 +276,7 @@ bool rsx_fp_build(struct RsxFp *fp, const struct ColorCombiner *cc, const struct
     if (dither) op2(e, OP_MUL, R_OUT, W, reg(R_OUT), all(reg(R_NOISE), 0));
     if (!alpha) op1(e, OP_MOV, R_OUT, W, k(1.0f));
     fp->words[e->last] |= halves(1); // end of program
+    int regs = fp->num_regs, left = em.ok ? fp_tidy(fp->words, fp->num_words, NULL, NULL, 0, &regs) : 0;
+    if (left) { fp->num_words = left; fp->num_regs = regs; } else fp->num_regs = (fp->num_regs + 1) & ~1;
     return em.ok;
 }

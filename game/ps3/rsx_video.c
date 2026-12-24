@@ -25,6 +25,7 @@
 
 gcmContextData *gRsx;
 uint32_t gRsxWidth, gRsxHeight;
+static uint32_t sPitch; // from one row of the picture to the next
 
 static uint32_t *sColor[BUFFERS], *sReadBack;
 static uint32_t sColorOffset[BUFFERS], sDepthOffset, sReadBackOffset;
@@ -111,10 +112,11 @@ static bool set_mode(void) {
         config.resolution = modes[i];
         config.format = VIDEO_BUFFER_FORMAT_XRGB;
         config.aspect = VIDEO_ASPECT_AUTO;
-        config.pitch = res.width * 4;
+        config.pitch = gcmGetTiledPitchSize(res.width * 4); // 1080 lines need rows a little longer than they are
         if (videoConfigure(VIDEO_PRIMARY, &config, NULL, 0)) continue;
         gRsxWidth = res.width;
         gRsxHeight = res.height;
+        sPitch = config.pitch;
         return true;
     }
     return false;
@@ -128,16 +130,29 @@ static void set_target(uint32_t i) {
     s.colorTarget = GCM_SURFACE_TARGET_0;
     for (int c = 0; c < 4; c++) { s.colorLocation[c] = GCM_LOCATION_RSX; s.colorPitch[c] = 64; }
     s.colorOffset[0] = sColorOffset[i];
-    s.colorPitch[0] = gRsxWidth * 4;
+    s.colorPitch[0] = sPitch;
     s.depthFormat = GCM_SURFACE_ZETA_Z24S8;
     s.depthLocation = GCM_LOCATION_RSX;
     s.depthOffset = sDepthOffset;
-    s.depthPitch = gRsxWidth * 4;
+    s.depthPitch = sPitch;
     s.type = GCM_SURFACE_TYPE_LINEAR;
     s.antiAlias = GCM_SURFACE_CENTER_1;
     s.width = gRsxWidth;
     s.height = gRsxHeight;
     rsxSetSurface(gRsx, &s);
+}
+
+// Rows laid out in tiles, which the RSX draws into with far fewer trips to memory
+static void *alloc_picture(int region, bool depth, bool *tiles) {
+    enum { TILE = 64 * 1024 };
+    uint32_t bytes = (sPitch * ((gRsxHeight + 63) & ~63) + TILE - 1) & ~(TILE - 1);
+    void *p = rsxMemalign(TILE, bytes);
+    u32 offset = 0;
+    if (!p) return NULL;
+    rsxAddressToOffset(p, &offset);
+    *tiles = !(offset & (TILE - 1)) && !gcmSetTileInfo(region, GCM_LOCATION_RSX, offset, bytes, sPitch, GCM_COMPMODE_DISABLED, 0, depth ? 2 : 0)
+          && !gcmBindTile(region);
+    return p;
 }
 
 bool rsx_video_init(void) {
@@ -155,24 +170,25 @@ bool rsx_video_init(void) {
     if (!set_mode()) return false;
     gcmSetFlipMode(GCM_FLIP_VSYNC);
 
-    uint32_t pitch = gRsxWidth * 4, bytes = pitch * ((gRsxHeight + 63) & ~63);
+    bool tiles[BUFFERS + 1] = { false };
+    rsx_video_finish();
     for (int i = 0; i < BUFFERS; i++) {
-        sColor[i] = rsxMemalign(64, bytes);
+        sColor[i] = alloc_picture(i, false, &tiles[i]);
         sVertex[i] = rsxMemalign(128, RSX_VERTEX_BYTES);
         sPoints[i] = rsxMemalign(128, RSX_MAX_POINTS * RSX_POINT_WORDS * 4);
         if (!sColor[i] || !sVertex[i] || !sPoints[i]) return false;
         rsxAddressToOffset(sPoints[i], &sPointOffset[i]);
         rsxAddressToOffset(sColor[i], &sColorOffset[i]);
         rsxAddressToOffset(sVertex[i], &sVertexOffset[i]);
-        gcmSetDisplayBuffer(i, sColorOffset[i], pitch, gRsxWidth, gRsxHeight);
+        gcmSetDisplayBuffer(i, sColorOffset[i], sPitch, gRsxWidth, gRsxHeight);
     }
-    void *depth = rsxMemalign(64, bytes);
+    void *depth = alloc_picture(BUFFERS, true, &tiles[BUFFERS]);
     if (!depth) return false;
     rsxAddressToOffset(depth, &sDepthOffset);
 
 #ifdef RSX_READBACK
     // only fits for the resolutions up to 720p; larger ones simply have no read-back
-    if (pitch * gRsxHeight <= HOST_BYTES - READBACK_START) {
+    if (gRsxWidth * 4 * gRsxHeight <= HOST_BYTES - READBACK_START) {
         sReadBack = (uint32_t *) ((uint8_t *) host + READBACK_START);
         rsxAddressToOffset(sReadBack, &sReadBackOffset);
     }
@@ -181,7 +197,7 @@ bool rsx_video_init(void) {
     sysUtilRegisterCallback(0, on_system_event, NULL);
     gcmResetFlipStatus();
     set_target(sBack);
-    printf("rsx: %ux%u\n", gRsxWidth, gRsxHeight);
+    printf("rsx: %ux%u, tiles %d%d%d\n", gRsxWidth, gRsxHeight, tiles[0], tiles[1], tiles[2]);
     return true;
 }
 
@@ -242,7 +258,7 @@ uint32_t rsx_points_write(const void *vertices, uint32_t count, uint32_t number)
 const uint32_t *rsx_video_read_back(void) {
     if (!sReadBack) return NULL;
     rsxSetTransferImage(gRsx, GCM_TRANSFER_LOCAL_TO_MAIN, sReadBackOffset, gRsxWidth * 4, 0, 0,
-                        sColorOffset[sBack], gRsxWidth * 4, 0, 0, gRsxWidth, gRsxHeight, 4);
+                        sColorOffset[sBack], sPitch, 0, 0, gRsxWidth, gRsxHeight, 4);
     rsx_video_finish();
     return sReadBack;
 }
