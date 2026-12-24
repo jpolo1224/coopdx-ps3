@@ -4,6 +4,7 @@
 #include "tex_packs_menu.h"
 #include "add_files.h"
 #include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <malloc.h>
 #include <ppu-lv2.h>
@@ -62,6 +63,23 @@ void ps3_keep_rom(char *name, int room) {
     printf("rom: from a USB drive\n");
 }
 
+// For the console and for user/log.txt, which players can send. Only what is written here goes into the file: the game's
+// own lines can hold other players' addresses.
+void ps3_log(const char *format, ...) {
+    static bool started;
+    char line[512];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(line, sizeof(line), format, args);
+    va_end(args);
+    printf("%s", line);
+    char path[256];
+    snprintf(path, sizeof(path), "%s/log.txt", sys_user_path());
+    FILE *f = fopen(path, started ? "a" : "w");
+    if (f) { fputs(line, f); fclose(f); }
+    started = true;
+}
+
 void ps3_fatal(const char *msg) {
     printf("FATAL ERROR: %s\n", msg);
     fflush(stdout);
@@ -105,6 +123,8 @@ static int sKbState;
 static bool sKbWanted, sKbDropped, sKbDone, sKbUnloaded, sPadHeld;
 static struct DjuiBase *sKbBox; // only compared, never followed: the menu may be gone by the time the keyboard closes
 static sys_mem_container_t sKbMemory;
+static u32 sKbSize; // of its memory, in MB
+void ps3_notice(const char *message);
 static u16 sKbTitle[1], sKbStart[OSK_CHARS + 1], sKbResult[OSK_CHARS + 1];
 static oskCallbackReturnParam sKbReturn;
 
@@ -136,16 +156,25 @@ static void kb_open(void) {
     field.maxLength = box->bufferSize - 1 < OSK_CHARS ? box->bufferSize - 1 : OSK_CHARS;
     sKbBox = gInteractableFocus;
     sKbDone = sKbUnloaded = sKbDropped = false;
-    int rc = sysMemContainerCreate(&sKbMemory, 4 * 1024 * 1024);
+    // A console's keyboard likes to have 8 MB. With less, only its full layout is asked for.
+    extern int smlua_memory(bool clear);
+    volatile struct { u32 total, available; } info = { 0, 0 };
+    lv2syscall1(352, (u64) &info);
+    if (info.available < 9 * 1024 * 1024) smlua_memory(true);
+    int rc = -1;
+    for (sKbSize = 8; sKbSize >= 4; sKbSize--) if (!(rc = sysMemContainerCreate(&sKbMemory, sKbSize * 1024 * 1024))) break;
+    ps3_log("keyboard: %.1f MB free, %u MB for it\n", info.available / 1048576.f, rc ? 0 : sKbSize);
     if (!rc) {
-        oskSetKeyLayoutOption(OSK_10KEY_PANEL | OSK_FULLKEY_PANEL);
+        oskSetInitialInputDevice(OSK_DEVICE_PAD);
+        oskSetKeyLayoutOption(sKbSize == 8 ? OSK_10KEY_PANEL | OSK_FULLKEY_PANEL : OSK_FULLKEY_PANEL);
         oskSetInitialKeyLayout(OSK_INITIAL_FULLKEY_PANEL);
         oskSetLayoutMode(OSK_LAYOUTMODE_HORIZONTAL_ALIGN_CENTER | OSK_LAYOUTMODE_VERTICAL_ALIGN_CENTER);
         rc = oskLoadAsync(sKbMemory, &param, &field);
         if (rc) sysMemContainerDestroy(sKbMemory);
     }
     if (rc) {
-        printf("keyboard: did not open, %x\n", rc);
+        ps3_log("keyboard: did not open, %x\n", rc);
+        ps3_notice(DLANG(PS3, KEYBOARD));
         kb_key(SCANCODE_ESCAPE);
         return;
     }
@@ -154,6 +183,7 @@ static void kb_open(void) {
 
 static void kb_deliver(void) {
     if (sKbDropped || gInteractableFocus != sKbBox) return;
+    if (sKbReturn.res == OSK_ABORT) ps3_notice(DLANG(PS3, KEYBOARD)); // not by us, or it would have been dropped
     if (sKbReturn.res != OSK_OK && sKbReturn.res != OSK_NO_TEXT) { kb_key(SCANCODE_ESCAPE); return; }
     static char text[OSK_CHARS * 3 + 1];
     if (sKbReturn.res == OSK_NO_TEXT) sKbResult[0] = 0;
@@ -173,11 +203,12 @@ static void kb_update(void) {
         sKbReturn.str = sKbResult;
         sKbState = KB_CLOSING;
         int rc = oskUnloadAsync(&sKbReturn);
-        if (rc) { printf("keyboard: did not close, %x\n", rc); sKbReturn.res = OSK_ABORT; sKbUnloaded = true; }
+        if (rc) { ps3_log("keyboard: did not close, %x\n", rc); sKbReturn.res = OSK_ABORT; sKbUnloaded = true; }
     } else if (sKbState == KB_CLOSING && sKbUnloaded) {
         sysMemContainerDestroy(sKbMemory);
         sKbState = KB_IDLE;
         sPadHeld = true;
+        ps3_log("keyboard: closed, result %d%s\n", (int) sKbReturn.res, sKbDropped ? ", by the game" : "");
         kb_deliver();
     }
     if (sKbState == KB_IDLE && sKbWanted) kb_open();
@@ -253,7 +284,7 @@ void ps3_log_memory(const char *when) {
     smlua_audio_memory(&files, &open);
     size_t big, pages;
     ps3_memory_blocks(&big, &pages);
-    printf("memory, %s: %.1f free + %.1f in pieces, heap uses %.1f, big blocks %.1f, Lua pages %.1f: Lua %.1f, animations %.1f, sounds %.1f and %u open\n", when,
+    ps3_log("memory, %s: %.1f free + %.1f in pieces, heap uses %.1f, big blocks %.1f, Lua pages %.1f: Lua %.1f, animations %.1f, sounds %.1f and %u open\n", when,
            info.available / 1048576.f, (u32) heap.fordblks / 1048576.f, (u32) heap.uordblks / 1048576.f, big / 1048576.f, pages / 1048576.f,
            smlua_memory(false) / 1024.f, smlua_anim_memory() / 1048576.f, files / 1048576.f, open);
 }

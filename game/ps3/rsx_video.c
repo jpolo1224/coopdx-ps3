@@ -197,7 +197,8 @@ void rsx_video_begin_frame(void) {
 
 void rsx_video_end_frame(void) {
     rsx_video_make_room();
-    if (sFlipPending) while (gcmGetFlipStatus()) usleep(100);
+    // Not without end: the PS button's menu takes the screen for itself, and the word that a picture is shown can get lost there
+    if (sFlipPending) for (int i = 0; gcmGetFlipStatus() && i < 5000; i++) usleep(100);
     gcmResetFlipStatus();
     sFrameLabel[sBack] = put_label();
     gcmSetFlip(gRsx, sBack);
