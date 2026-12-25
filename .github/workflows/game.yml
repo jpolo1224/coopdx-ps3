@@ -2,7 +2,7 @@ name: game
 # The whole game as a PKG. No ROM is used here and none is in the package: the player adds their own.
 on:
   push:
-    paths: ['ps3/**', 'game/**', 'spu/**', 'tools/build-spu.sh', 'tools/gen-game.sh', 'tools/build-game.sh', 'tools/patch-game.py', 'tools/check-floats.py', 'tools/prepare.py', 'tools/sound-be.py', 'game.mk', '.github/workflows/game.yml']
+    paths: ['ps3/**', 'game/**', 'spu/**', 'tools/build-spu.sh', 'tools/gen-game.sh', 'tools/build-game.sh', 'tools/lua-fast.sh', 'tools/patch-game.py', 'tools/check-floats.py', 'tools/prepare.py', 'tools/sound-be.py', 'game.mk', '.github/workflows/game.yml']
   workflow_dispatch:
 concurrency:
   group: game
