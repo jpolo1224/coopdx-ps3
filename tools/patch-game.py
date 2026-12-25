@@ -2063,3 +2063,27 @@ edit("src/pc/lua/smlua_functions.c",
         if (numbers) { lua_list_replace(L, 7 + i, numbers, count); }
     }
 """))
+
+# A function that a mod hands over, or that an object or a model of a mod calls, was kept forever, once more for each
+# call: 75,358 in one evening, and with them the lists they use. It is let go once it is on the stack or done.
+edit("src/engine/behavior_script.c",
+     ("    lua_rawgeti(gLuaState, LUA_REGISTRYINDEX, funcRef);\n", "    lua_rawgeti(gLuaState, LUA_REGISTRYINDEX, funcRef);\n    luaL_unref(gLuaState, LUA_REGISTRYINDEX, funcRef);\n"))
+edit("src/game/mario_misc.c",
+     ("    lua_rawgeti(L, LUA_REGISTRYINDEX, funcRef);\n", "    lua_rawgeti(L, LUA_REGISTRYINDEX, funcRef);\n    luaL_unref(L, LUA_REGISTRYINDEX, funcRef);\n"))
+edit("src/pc/lua/smlua_functions_autogen.c",
+     ("    gfx_parse(cmd, func);\n", "    gfx_parse(cmd, func);\n    if (func) { luaL_unref(L, LUA_REGISTRYINDEX, func); }\n"),
+     *[(f"    smlua_push_object(L, LOT_OBJECT, {f}(behaviorId, modelId, x, y, z, objSetupFunction), NULL);\n",
+        f"    smlua_push_object(L, LOT_OBJECT, {f}(behaviorId, modelId, x, y, z, objSetupFunction), NULL);\n    if (objSetupFunction) {{ luaL_unref(L, LUA_REGISTRYINDEX, objSetupFunction); }}\n") for f in ("spawn_sync_object", "spawn_non_sync_object")])
+# What the mod's function gives back for each command of a model stayed on the stack, thousands of them
+edit("src/pc/lua/utils/smlua_gfx_utils.c",
+     ("""                if (lua_type(L, -1) == LUA_TBOOLEAN && smlua_to_boolean(L, -1)) {
+                    return;
+                }
+                break;
+""", """                bool stop = lua_type(L, -1) == LUA_TBOOLEAN && smlua_to_boolean(L, -1);
+                lua_pop(L, 1);
+                if (stop) { return; }
+                break;
+"""))
+edit("src/pc/lua/smlua_utils.c",
+     ("        lua_rawgeti(L, LUA_REGISTRYINDEX, table);\n", "        lua_rawgeti(L, LUA_REGISTRYINDEX, table);\n        luaL_unref(L, LUA_REGISTRYINDEX, table);\n"))
