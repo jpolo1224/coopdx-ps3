@@ -48,9 +48,10 @@ def swap(old, new, count=1):
     s = s.replace(old, new)
 a = s.index("/* execute a jump instruction */"); b = s.index("#define Protect(x)")
 c = s.index("void luaV_execute (lua_State *L) {")
-place = re.compile(r"(?<![a-z(])ci->u\.l\.savedpc")
+place = re.compile(r"(?<![a-z])ci->u\.l\.savedpc")
 jumps, n = place.subn("pc", s[a:b]); assert n == 2, n
 body, n = place.subn("pc", s[c:]); assert n >= 10, n
+assert not [l for l in body.split("\n") if "savedpc" in l and "oci->" not in l and "lua_assert" not in l], "a place left over"
 s = s[:a] + jumps + s[b:c] + body
 swap("""  i = *(ci->u.l.savedpc++); \\
   if (L->hookmask & (LUA_MASKLINE | LUA_MASKCOUNT)) \\
