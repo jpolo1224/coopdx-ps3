@@ -156,13 +156,22 @@ static void kb_open(void) {
     field.maxLength = box->bufferSize - 1 < OSK_CHARS ? box->bufferSize - 1 : OSK_CHARS;
     sKbBox = gInteractableFocus;
     sKbDone = sKbUnloaded = sKbDropped = false;
-    // A console's keyboard likes to have 8 MB. With less, only its full layout is asked for.
+    // A console's keyboard likes to have 8 MB. With less, only its full layout is asked for. The game goes on while it
+    // is open, so 4 MB are left alone: a lobby with many mods ran out of memory with the keyboard in front of it.
     extern int smlua_memory(bool clear);
     volatile struct { u32 total, available; } info = { 0, 0 };
     lv2syscall1(352, (u64) &info);
-    if (info.available < 9 * 1024 * 1024) smlua_memory(true);
+    if (info.available < 20 * 1024 * 1024) {
+        extern void smlua_audio_trim(u32 most);
+        smlua_memory(true);
+        smlua_audio_trim(0);
+        lv2syscall1(352, (u64) &info);
+    }
     int rc = -1;
-    for (sKbSize = 8; sKbSize >= 4; sKbSize--) if (!(rc = sysMemContainerCreate(&sKbMemory, sKbSize * 1024 * 1024))) break;
+    for (sKbSize = 8; sKbSize >= 4; sKbSize--) {
+        if (info.available < (sKbSize + 4) * 1024 * 1024) continue;
+        if (!(rc = sysMemContainerCreate(&sKbMemory, sKbSize * 1024 * 1024))) break;
+    }
     ps3_log("keyboard: %.1f MB free, %u MB for it\n", info.available / 1048576.f, rc ? 0 : sKbSize);
     if (!rc) {
         oskSetInitialInputDevice(OSK_DEVICE_PAD);
