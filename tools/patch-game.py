@@ -817,7 +817,7 @@ edit("src/pc/djui/djui_panel_host_mods.c",
                 djui_base_set_size(&button1->base, 0.485f, 45);
                 djui_base_set_size(&button2->base, 0.485f, 45);
 """, """                struct DjuiButton* button1 = djui_button_left_create(&rect2->base, DLANG(PS3, ADD_MODS), DJUI_BUTTON_STYLE_NORMAL, add_files_menu_mods);
-                struct DjuiButton* button2 = djui_button_right_create(&rect2->base, DLANG(PS3, DELETE_MODS), DJUI_BUTTON_STYLE_NORMAL, kept_mods_menu);
+                struct DjuiButton* button2 = djui_button_right_create(&rect2->base, DLANG(PS3, REMOVE_MODS), DJUI_BUTTON_STYLE_NORMAL, kept_mods_menu);
                 djui_base_set_size(&button1->base, 0.485f, 45);
                 djui_base_set_size(&button2->base, 0.485f, 45);
 """),
