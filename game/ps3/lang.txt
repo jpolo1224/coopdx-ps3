@@ -43,7 +43,7 @@ ADD_FAILED = Could not add:\n%s
 FULL = These mods fill the PS3's memory.\nTurning off your DynOS packs makes room.
 LEFT = The PS3 ran out of memory, so you left the lobby.\nTurning off your DynOS packs makes room.
 LOADING = Loading mods.\nBig ones can take a moment.
-KEYBOARD = The keyboard could not open.\nTurning some mods off makes room for it.
+KEYBOARD = The keyboard could not open.\nTurning some mods off makes room for it.\nThis is due to low memory from excess mods.
 == German
 PREPARE_PACKS = Pakete für PS3 vorbereiten
 ADD_MODS = Mods hinzufügen
@@ -87,7 +87,7 @@ ADD_FAILED = Konnte nicht hinzugefügt werden:\n%s
 FULL = Diese Mods füllen den Speicher der PS3.\nSchalte deine DynOS-Pakete aus, um Platz zu schaffen.
 LEFT = Der Speicher der PS3 war voll, daher hast du die Lobby verlassen.\nSchalte deine DynOS-Pakete aus, um Platz zu schaffen.
 LOADING = Mods werden geladen.\nBei großen kann das etwas dauern.
-KEYBOARD = Die Tastatur konnte nicht geöffnet werden.\nSchalte ein paar Mods aus, um Platz zu schaffen.
+KEYBOARD = Die Tastatur konnte nicht geöffnet werden.\nSchalte ein paar Mods aus, um Platz zu schaffen.\nGrund ist zu wenig Speicher durch zu viele Mods.
 == French
 PREPARE_PACKS = Préparer les packs pour PS3
 ADD_MODS = Ajouter des mods
@@ -131,7 +131,7 @@ ADD_FAILED = Impossible d'ajouter :\n%s
 FULL = Ces mods remplissent la mémoire de la PS3.\nDésactive tes packs DynOS pour faire de la place.
 LEFT = La mémoire de la PS3 était pleine, tu as donc quitté le salon.\nDésactive tes packs DynOS pour faire de la place.
 LOADING = Chargement des mods.\nLes plus gros peuvent prendre un moment.
-KEYBOARD = Le clavier n'a pas pu s'ouvrir.\nDésactiver quelques mods lui fait de la place.
+KEYBOARD = Le clavier n'a pas pu s'ouvrir.\nDésactiver quelques mods lui fait de la place.\nLa mémoire est insuffisante à cause d'un trop grand nombre de mods.
 == Spanish
 PREPARE_PACKS = Preparar packs para PS3
 ADD_MODS = Añadir mods
@@ -175,7 +175,7 @@ ADD_FAILED = No se pudo añadir:\n%s
 FULL = Estos mods llenan la memoria de la PS3.\nDesactiva tus packs DynOS para hacer sitio.
 LEFT = La memoria de la PS3 se llenó y saliste de la sala.\nDesactiva tus packs DynOS para hacer sitio.
 LOADING = Cargando mods.\nLos grandes pueden tardar un momento.
-KEYBOARD = No se pudo abrir el teclado.\nDesactivar algunos mods le hace sitio.
+KEYBOARD = No se pudo abrir el teclado.\nDesactivar algunos mods le hace sitio.\nSe debe a la poca memoria por el exceso de mods.
 == Italian
 PREPARE_PACKS = Prepara i pacchetti per PS3
 ADD_MODS = Aggiungi mod
@@ -219,7 +219,7 @@ ADD_FAILED = Impossibile aggiungere:\n%s
 FULL = Queste mod riempiono la memoria della PS3.\nDisattiva i tuoi pacchetti DynOS per fare spazio.
 LEFT = La memoria della PS3 era piena, quindi hai lasciato la lobby.\nDisattiva i tuoi pacchetti DynOS per fare spazio.
 LOADING = Caricamento delle mod.\nQuelle grandi possono richiedere un momento.
-KEYBOARD = Impossibile aprire la tastiera.\nDisattivare alcune mod libera spazio.
+KEYBOARD = Impossibile aprire la tastiera.\nDisattivare alcune mod libera spazio.\nÈ dovuto alla poca memoria per le troppe mod.
 == Portuguese
 PREPARE_PACKS = Preparar pacotes para PS3
 ADD_MODS = Adicionar mods
@@ -263,7 +263,7 @@ ADD_FAILED = Não foi possível adicionar:\n%s
 FULL = Estes mods enchem a memória do PS3.\nDesative seus pacotes DynOS para liberar espaço.
 LEFT = A memória do PS3 acabou e você saiu da sala.\nDesative seus pacotes DynOS para liberar espaço.
 LOADING = Carregando mods.\nOs grandes podem demorar um pouco.
-KEYBOARD = O teclado não pôde ser aberto.\nDesativar alguns mods libera espaço.
+KEYBOARD = O teclado não pôde ser aberto.\nDesativar alguns mods libera espaço.\nIsso se deve à pouca memória por excesso de mods.
 == Dutch
 PREPARE_PACKS = Pakketten voorbereiden voor PS3
 ADD_MODS = Mods toevoegen
@@ -307,7 +307,7 @@ ADD_FAILED = Kon niet toevoegen:\n%s
 FULL = Deze mods vullen het geheugen van de PS3.\nZet je DynOS-pakketten uit om ruimte te maken.
 LEFT = Het geheugen van de PS3 was vol, dus je hebt de lobby verlaten.\nZet je DynOS-pakketten uit om ruimte te maken.
 LOADING = Mods worden geladen.\nGrote mods kunnen even duren.
-KEYBOARD = Het toetsenbord kon niet worden geopend.\nZet een paar mods uit om ruimte te maken.
+KEYBOARD = Het toetsenbord kon niet worden geopend.\nZet een paar mods uit om ruimte te maken.\nDit komt door te weinig geheugen door te veel mods.
 == Polish
 PREPARE_PACKS = Przygotuj paczki dla PS3
 ADD_MODS = Dodaj mody
@@ -351,7 +351,7 @@ ADD_FAILED = Nie udało się dodać:\n%s
 FULL = Te mody zapełniają pamięć PS3.\nWyłącz paczki DynOS, aby zwolnić miejsce.
 LEFT = Pamięć PS3 się zapełniła, więc opuszczono lobby.\nWyłącz paczki DynOS, aby zwolnić miejsce.
 LOADING = Wczytywanie modów.\nDuże mogą chwilę potrwać.
-KEYBOARD = Nie udało się otworzyć klawiatury.\nWyłączenie kilku modów zwolni miejsce.
+KEYBOARD = Nie udało się otworzyć klawiatury.\nWyłączenie kilku modów zwolni miejsce.\nPowodem jest mało pamięci przez zbyt wiele modów.
 == Czech
 PREPARE_PACKS = Připravit balíčky pro PS3
 ADD_MODS = Přidat mody
@@ -395,7 +395,7 @@ ADD_FAILED = Nepodařilo se přidat:\n%s
 FULL = Tyto mody zaplní paměť PS3.\nVypni své balíčky DynOS, uvolníš tak místo.
 LEFT = Paměť PS3 se zaplnila, proto jsi opustil lobby.\nVypni své balíčky DynOS, uvolníš tak místo.
 LOADING = Načítání modů.\nVelké mohou chvíli trvat.
-KEYBOARD = Klávesnici se nepodařilo otevřít.\nVypnutím některých modů uvolníš místo.
+KEYBOARD = Klávesnici se nepodařilo otevřít.\nVypnutím některých modů uvolníš místo.\nDůvodem je málo paměti kvůli příliš mnoha modům.
 == Russian
 PREPARE_PACKS = Подготовить паки для PS3
 ADD_MODS = Добавить моды
@@ -439,7 +439,7 @@ ADD_FAILED = Не удалось добавить:\n%s
 FULL = Эти моды заполняют память PS3.\nВыключите паки DynOS, чтобы освободить место.
 LEFT = Память PS3 закончилась, и вы вышли из лобби.\nВыключите паки DynOS, чтобы освободить место.
 LOADING = Загрузка модов.\nБольшие могут загружаться дольше.
-KEYBOARD = Не удалось открыть клавиатуру.\nОтключите несколько модов, чтобы освободить память.
+KEYBOARD = Не удалось открыть клавиатуру.\nОтключите несколько модов, чтобы освободить память.\nПричина: мало памяти из-за слишком большого числа модов.
 == Japanese
 PREPARE_PACKS = パックをPS3用に変換
 ADD_MODS = MODを追加
@@ -483,4 +483,4 @@ ADD_FAILED = 追加できませんでした:\n%s
 FULL = このMODでPS3のメモリがいっぱいです。\nDynOSパックを無効にすると空きができます。
 LEFT = PS3のメモリがいっぱいになったため、ロビーから出ました。\nDynOSパックを無効にすると空きができます。
 LOADING = MODを読み込んでいます。\n大きいMODは少し時間がかかります。
-KEYBOARD = キーボードを開けませんでした。\nMODをいくつかオフにすると空きができます。
+KEYBOARD = キーボードを開けませんでした。\nMODをいくつかオフにすると空きができます。\nMODが多すぎてメモリが不足しています。
