@@ -208,6 +208,8 @@ static void drop_page(Page *page) {
     while (sChunks && !sChunk[sChunks - 1].at) sChunks--;
 }
 
+static unsigned sMany[SMALL / 16]; // how many things of each size
+
 static void *small_get(size_t n) {
     int kind = (n - 1) / 16;
     size_t size = (kind + 1) * 16;
@@ -221,6 +223,7 @@ static void *small_get(size_t n) {
     void *p = page->free;
     if (p) page->free = *(void **) p; else p = (uint8_t *) page + FIRST + --page->fresh * size;
     page->used++;
+    sMany[kind]++;
     if (!page->free && !page->fresh) unlink_page(&sOpen[kind], page);
     return p;
 }
@@ -230,6 +233,7 @@ static void small_give(void *p) {
     int full = !page->free && !page->fresh;
     *(void **) p = page->free;
     page->free = p;
+    sMany[page->kind]--;
     if (full) link_page(&sOpen[page->kind], page);
     if (!--page->used) { unlink_page(&sOpen[page->kind], page); drop_page(page); }
 }
@@ -269,3 +273,19 @@ void *ps3_lua_alloc(void *unused, void *p, size_t was, size_t n) {
 
 // In bytes: big blocks and Lua's pages
 void ps3_memory_blocks(size_t *big, size_t *pages) { *big = sBigBytes; *pages = sPageBytes; }
+
+// The sizes that take the most in Lua's pages, for the log
+void ps3_memory_sizes(char *out, size_t n) {
+    unsigned char seen[SMALL / 16] = { 0 };
+    *out = 0;
+    for (int r = 0; r < 5; r++) {
+        int best = -1;
+        for (int k = 0; k < SMALL / 16; k++) {
+            if (!seen[k] && sMany[k] && (best < 0 || sMany[k] * (k + 1) > sMany[best] * (best + 1))) best = k;
+        }
+        if (best < 0) return;
+        seen[best] = 1;
+        size_t at = strlen(out);
+        snprintf(out + at, n - at, "%s%u of %d bytes", r ? ", " : "", sMany[best], (best + 1) * 16);
+    }
+}

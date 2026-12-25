@@ -294,6 +294,11 @@ void ps3_log_memory(const char *when) {
     ps3_log("memory, %s: %.1f free + %.1f in pieces, heap uses %.1f, big blocks %.1f, Lua pages %.1f: Lua %.1f, animations %.1f, sounds %.1f and %u open\n", when,
            info.available / 1048576.f, (u32) heap.fordblks / 1048576.f, (u32) heap.uordblks / 1048576.f, big / 1048576.f, pages / 1048576.f,
            smlua_memory(false) / 1024.f, smlua_anim_memory() / 1048576.f, files / 1048576.f, open);
+    extern void ps3_memory_sizes(char *out, size_t n);
+    extern int smlua_touched(void);
+    char sizes[160];
+    ps3_memory_sizes(sizes, sizeof(sizes));
+    ps3_log("memory, scripts: %s; %d things of the game touched\n", sizes, smlua_touched());
 }
 
 // Lua only clears up on its own when it has grown enough. When memory is short, that is too late.

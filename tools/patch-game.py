@@ -1934,3 +1934,50 @@ edit("src/pc/lua/smlua.h",
 edit("src/pc/lua/smlua_hooks.c",
      ("        bool init = object->curBhvCommand == object->initBhvCommand;\n", "        bool init = object->curBhvCommand == object->initBhvCommand;\n        int top = lua_gettop(L);\n"),
      ('                    (init ? "init" : "loop"), hooked->behaviorId\n                );\n                return;\n', '                    (init ? "init" : "loop"), hooked->behaviorId\n                );\n                lua_settop(L, top); // the error is still on the stack\n                return;\n'))
+
+# Everything of the game a script ever touched stayed in a table for good: after a quarter of an hour in a lobby
+# with many mods that is a lot, and the PS3 has little to spare. The table no longer keeps
+# them alive: what no script holds any more goes with the next clean-up, and is made again when it is needed.
+WEAK = '    lua_newtable(L);\n    lua_newtable(L);\n    lua_pushstring(L, "v");\n    lua_setfield(L, -2, "__mode");\n    lua_setmetatable(L, -2);\n'
+edit("src/pc/lua/smlua_cobject.c",
+     ("    lua_newtable(L);\n    gSmLuaCObjects = ", WEAK + "    gSmLuaCObjects = "),
+     ("    lua_newtable(L);\n    gSmLuaCPointers = ", WEAK + "    gSmLuaCPointers = "))
+# It looked at the first value on the stack instead of the one it had just found, so pointers were made anew each time
+edit("src/pc/lua/smlua_utils.c",
+     ("        CPointer *cptr = lua_touserdata(L, 1);\n", "        CPointer *cptr = lua_touserdata(L, -1);\n"))
+edit("src/pc/lua/smlua_cobject.c",
+     ("void smlua_cobject_init_globals(void) {\n", """int smlua_touched(void) { // for the log
+    lua_State* L = gLuaState;
+    if (!L || !gSmLuaCObjects) { return 0; }
+    int top = lua_gettop(L), n = 0;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, gSmLuaCObjects);
+    if (lua_istable(L, -1)) { for (lua_pushnil(L); lua_next(L, -2); lua_pop(L, 1)) { n++; } }
+    lua_settop(L, top);
+    return n;
+}
+
+void smlua_cobject_init_globals(void) {
+"""))
+
+# What the mods share is sent once, when somebody joins, a packet for each value, and what does not get through in
+# 22 seconds is given up on. A mod that counts on such a value then fails for the rest of the evening. So it is asked
+# for once more after that; what had come already is recognized by its number and left alone.
+edit("src/pc/network/packets/packet_lua_sync_table.c",
+     ('#include "pc/debuglog.h"\n', '#include "pc/debuglog.h"\n#include "pc/utils/misc.h"\n\nstatic f32 sAskAgain = 0;\n'),
+     ('    LOG_INFO("sending lua sync table request");\n}\n', """    LOG_INFO("sending lua sync table request");
+    sAskAgain = clock_elapsed() + 25;
+}
+
+void network_lua_sync_table_update(void) {
+    if (!sAskAgain || clock_elapsed() < sAskAgain) { return; }
+    sAskAgain = 0;
+    if (gNetworkType != NT_CLIENT || gLuaState == NULL || gNetworkPlayerServer == NULL) { return; }
+    printf("asking for the mods' shared values once more\\n");
+    network_send_lua_sync_table_request();
+    sAskAgain = 0;
+}
+"""))
+edit("src/pc/network/packets/packet.h",
+     ("void network_send_lua_sync_table_request(void);\n", "void network_send_lua_sync_table_request(void);\nvoid network_lua_sync_table_update(void);\n"))
+edit("src/pc/network/network.c",
+     ("        network_mod_list_update();\n", "        network_mod_list_update();\n        network_lua_sync_table_update();\n"))
