@@ -2,7 +2,9 @@
 // pieces between the things still in use. After a few big lobbies 108 MB were free and a model of 4 MB did not
 // fit. So:
 //  - anything of 256 KB or more comes from the system and goes straight back to it;
-//  - Lua's many small things live in pages of their own, which go back as soon as they are empty.
+//  - Lua's many small things live in pages of their own, which go back as soon as they are empty;
+//  - a little is put aside. When nothing else is left it is handed out, and the game leaves the lobby at the
+//    next picture instead of ending at the first thing that did not get its memory.
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -36,6 +38,29 @@ static size_t sBigBytes;
 static volatile int sLock;
 static void lock(void) { while (__sync_lock_test_and_set(&sLock, 1)) system_wait(); }
 static void unlock(void) { __sync_lock_release(&sLock); }
+
+// ---------------------------------------------------------------- what is put aside
+#define SPARE (3 * 1024 * 1024)
+static void *sSpare;
+static volatile int sShort;
+
+void ps3_memory_put_aside(void) {
+    if (sSpare) return;
+    void *at = system_get(SPARE);
+    lock(); if (!sSpare) { sSpare = at; at = NULL; } unlock();
+    if (at) system_give(at);
+}
+
+static int use_spare(void) {
+    lock(); void *at = sSpare; sSpare = NULL; unlock();
+    sShort = 1;
+    if (at) system_give(at);
+    return at != NULL;
+}
+
+// Whether something did not get its memory since the last time this was asked
+int ps3_memory_was_short(void) { return __sync_lock_test_and_set(&sShort, 0); }
+int ps3_memory_short(void) { return sShort; }
 
 static void *big_get(size_t n) {
     size_t size = (n + STEP - 1) & ~(size_t) (STEP - 1);
@@ -71,22 +96,31 @@ static size_t big_size(void *p, int give) {
     return size;
 }
 
-void *__wrap_malloc(size_t n) {
+static void *get(size_t n) {
     void *p = n >= BIG ? big_get(n) : NULL;
     return p ? p : __real_malloc(n);
+}
+
+void *__wrap_malloc(size_t n) {
+    void *p = get(n);
+    if (!p && n && use_spare()) p = get(n);
+    return p;
 }
 
 void *__wrap_calloc(size_t a, size_t b) {
     size_t n;
     if (__builtin_mul_overflow(a, b, &n)) return NULL;
     void *p = n >= BIG ? big_get(n) : NULL;
-    return p ? memset(p, 0, n) : __real_calloc(a, b);
+    if (p) return memset(p, 0, n);
+    p = __real_calloc(a, b);
+    if (!p && n && use_spare()) { p = get(n); if (p) memset(p, 0, n); }
+    return p;
 }
 
 void __wrap_free(void *p) { if (!big_size(p, 1)) __real_free(p); }
 
-void *__wrap_realloc(void *p, size_t n) {
-    if (!p) return __wrap_malloc(n);
+static void *resize(void *p, size_t n) {
+    if (!p) return get(n);
     size_t was = big_size(p, 0);
     if (!was && n < BIG) return __real_realloc(p, n);
     if (!n) { __wrap_free(p); return NULL; }
@@ -99,10 +133,16 @@ void *__wrap_realloc(void *p, size_t n) {
         __real_free(p);
         return q;
     }
-    void *q = __wrap_malloc(n);
+    void *q = get(n);
     if (!q) return n <= was ? p : NULL;
     memcpy(q, p, was < n ? was : n);
     __wrap_free(p);
+    return q;
+}
+
+void *__wrap_realloc(void *p, size_t n) {
+    void *q = resize(p, n);
+    if (!q && n && use_spare()) q = resize(p, n);
     return q;
 }
 
@@ -198,8 +238,7 @@ static void small_give(void *p) {
 void (*ps3_lua_busy)(void);
 
 // Lua always knows how big a thing was, so nothing has to be written down beside it
-void *ps3_lua_alloc(void *unused, void *p, size_t was, size_t n) {
-    (void) unused;
+static void *lua_get(void *p, size_t was, size_t n) {
     static unsigned calls;
     if (ps3_lua_busy && !(++calls & 1023)) ps3_lua_busy();
     if (!p) was = 0;
@@ -207,13 +246,25 @@ void *ps3_lua_alloc(void *unused, void *p, size_t was, size_t n) {
         if (p) { if (was <= SMALL) small_give(p); else __wrap_free(p); }
         return NULL;
     }
-    if (was > SMALL && n > SMALL) return __wrap_realloc(p, n);
+    if (was > SMALL && n > SMALL) return resize(p, n);
     if (was && n <= SMALL && was <= SMALL && (was - 1) / 16 == (n - 1) / 16) return p;
-    void *q = n <= SMALL ? small_get(n) : __wrap_malloc(n);
+    void *q = n <= SMALL ? small_get(n) : get(n);
     if (!q || !p) return q;
     memcpy(q, p, was < n ? was : n);
     if (was <= SMALL) small_give(p); else __wrap_free(p);
     return q;
+}
+
+// Told that there is no memory, Lua clears up and asks once more. Only then is what was put aside used.
+void *ps3_lua_alloc(void *unused, void *p, size_t was, size_t n) {
+    (void) unused;
+    static int refused;
+    if (!p) was = 0;
+    void *q = lua_get(p, was, n);
+    if (q || !n) { if (n > was) refused = 0; return q; } // clearing up may make things smaller
+    if (!refused) { refused = 1; return NULL; }
+    refused = 0;
+    return use_spare() ? lua_get(p, was, n) : NULL;
 }
 
 // In bytes: big blocks and Lua's pages

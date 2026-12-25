@@ -649,7 +649,7 @@ DataNode<TexData>* DynOS_Tex_LoadFromBinary(const SysPath &aPackFolder,"""),
      # A folder of PNGs: DynOS would write every picture as plain pixels, five times the size. A pack keeps its PNGs.
      ("_TexData, (_OverrideName != NULL));", "_TexData, _OverrideName != NULL && aAllowCustomTextures);"),
      ("        _TexNode->mData->mRawHeight = _File->Read<s32>();\n        _TexNode->mData->mRawData.Read(_File);\n",
-      "        _TexNode->mData->mRawHeight = _File->Read<s32>();\n        if (!DynOS_Tex_LeavePixelsInFile(_File, aAddToPack, _TexNode->mData)) { _TexNode->mData->mRawData.Read(_File); }\n"),
+      "        _TexNode->mData->mRawHeight = _File->Read<s32>();\n        if (!DynOS_Tex_LeavePixelsInFile(_File, true, _TexNode->mData)) { _TexNode->mData->mRawData.Read(_File); }\n"),
      ("            _Node->mData->mRawData   = _LoadedNode->mData->mRawData;\n", """            _Node->mData->mRawData   = _LoadedNode->mData->mRawData;
             _Node->mData->mFile       = _LoadedNode->mData->mFile;
             _Node->mData->mFileOffset = _LoadedNode->mData->mFileOffset;
@@ -670,7 +670,7 @@ DataNode<TexData>* DynOS_Tex_LoadFromBinary(const SysPath &aPackFolder,"""),
             _Node->mData->mRawSize   = G_IM_SIZ_32b;
             if (!_InFile) { stbi_info_from_memory(_Node->mData->mPngData.begin(), _Node->mData->mPngData.Count(), &_Node->mData->mRawWidth, &_Node->mData->mRawHeight, NULL); }
 """),
-     ("        _TexNode->mData = New<TexData>();\n        _TexNode->mData->mPngData.Read(_File);\n", "        _TexNode->mData = New<TexData>();\n        if (!DynOS_Tex_LeaveInFile(_File, aAddToPack, _TexNode->mData)) { _TexNode->mData->mPngData.Read(_File); }\n"),
+     ("        _TexNode->mData = New<TexData>();\n        _TexNode->mData->mPngData.Read(_File);\n", "        _TexNode->mData = New<TexData>();\n        if (!DynOS_Tex_LeaveInFile(_File, true, _TexNode->mData)) { _TexNode->mData->mPngData.Read(_File); }\n"),
      ('#include "dynos.cpp.h"\n', '#include "dynos.cpp.h"\n#include <set>\n#include <string>\n#include "tex_packs.h"\n'))
 edit("data/dynos_mgr_tex.cpp",
      ("typedef struct GfxRenderingAPI GRAPI;\n", """#include "tex_packs.h"
@@ -892,14 +892,15 @@ edit("src/pc/rom_checker.cpp",
 
 # Mods open every sound they might ever play, and an open ogg takes about 185 KB: a pack with 460 voice
 # clips needs 86 MB. Here only the latest few stay open. The rest keep their file and settings, and are
-# opened again when played.
+# opened again when played. When memory gets short, their files are not kept either: the lobbies with a
+# dozen characters have 40 MB of them.
 edit("src/pc/lua/utils/smlua_audio_utils.h",
      ("    bool loaded;\n    bool alive;\n", """    bool loaded;
     bool alive;
 
     // while it is closed: how to go on once it is opened again
     bool open;
-    bool onDisk; // long music: its file is only in memory while it is open
+    bool onDisk; // its file can be read again, so it does not have to stay in memory
     bool looping_;
     bool seeking;
     bool ended;
@@ -913,6 +914,8 @@ edit("src/pc/lua/utils/smlua_audio_utils.h",
 """))
 edit("src/pc/lua/utils/smlua_audio_utils.c",
      ("static struct ModAudio* find_mod_audio(const char *filepath) {\n", """#define MOD_AUDIO_MOST_OPEN 16
+#define MOD_AUDIO_KEEP (4 * 1024 * 1024)
+void smlua_audio_trim(u32 most);
 static u32 sModAudioOpen = 0;
 static u32 sModAudioUse = 0;
 
@@ -948,7 +951,7 @@ static void audio_close(struct ModAudio *audio) {
     ma_decoder_uninit(&audio->decoder);
     audio->open = false;
     sModAudioOpen--;
-    if (audio->onDisk) {
+    if (audio->onDisk && audio->isStream && audio->bufferSize > 96 * 1024) {
         free(audio->buffer);
         audio->buffer = NULL;
     }
@@ -1025,10 +1028,37 @@ static struct ModAudio* find_mod_audio(const char *filepath) {
     audio->open = true;
     audio->lastUse = ++sModAudioUse;
     sModAudioOpen++;
-    audio->onDisk = isStream && size > 96 * 1024 && !is_mod_fs_file(filepath);
-    if (audio->onDisk) { audio_close(audio); }
+    audio->onDisk = !is_mod_fs_file(filepath);
+    if (audio->onDisk && isStream && size > 96 * 1024) { audio_close(audio); }
     audio_close_unused(audio);
+    extern u32 ps3_system_memory(void);
+    static u32 loads = 0;
+    if (!(++loads % 16) && ps3_system_memory() < 64 * 1024 * 1024) { smlua_audio_trim(MOD_AUDIO_KEEP); }
     return audio;
+"""),
+     ("struct ModAudio* audio_sample_load(const char* filename) {\n", """// Gives back the files of closed sounds, those not used for longest first, until no more than this many bytes
+// are left. A copy of a sound that is still playing reads the same file.
+void smlua_audio_trim(u32 most) {
+    if (!sModAudioPool) { return; }
+    audio_sample_destroy_pending_copies();
+    pthread_mutex_lock(&sSampleCopyMutex);
+    while (true) {
+        u32 kept = 0;
+        struct ModAudio *oldest = NULL;
+        for (struct DynamicPoolNode *node = sModAudioPool->tail; node; node = node->prev) {
+            struct ModAudio *audio = node->ptr;
+            if (!audio->loaded || audio->open || !audio->onDisk || !audio->buffer || audio->sampleCopiesTail) { continue; }
+            kept += audio->bufferSize;
+            if (!oldest || (s32) (audio->lastUse - oldest->lastUse) < 0) { oldest = audio; }
+        }
+        if (kept <= most || !oldest) { break; }
+        free(oldest->buffer);
+        oldest->buffer = NULL;
+    }
+    pthread_mutex_unlock(&sSampleCopyMutex);
+}
+
+struct ModAudio* audio_sample_load(const char* filename) {
 """),
      ("""    audio->alive = false;
     ma_sound_uninit(&audio->sound);
@@ -1499,8 +1529,8 @@ edit("src/pc/network/packets/packet_lua_sync_table.c",
 # size, and something that stands for the picture; the pixels are unpacked for whoever really reads them.
 edit("data/dynos_mgr_tex.cpp",
      ("        if (aPtr == (void *) _Node->mData->mRawData.begin()) {\n", "        if (aPtr == (void *) _Node->mData->mRawData.begin() || aPtr == (void *) _Node->mData) {\n"),
-     ("            if (_Data->mRawData.begin() == NULL) {\n                u8 *_RawData", """            if (_Data->Packed() && !_Data->mFile) {
-                if (!stbi_info_from_memory(_Data->mPngData.begin(), _Data->mPngData.Count(), &_Data->mRawWidth, &_Data->mRawHeight, NULL)) {
+     ("            if (_Data->mRawData.begin() == NULL) {\n                u8 *_RawData", """            if (_Data->Packed()) {
+                if (!_Data->mFile && !stbi_info_from_memory(_Data->mPngData.begin(), _Data->mPngData.Count(), &_Data->mRawWidth, &_Data->mRawHeight, NULL)) {
                     PrintError("Attempted to load corrupted tex file: %s", aTexName);
                     return false;
                 }
@@ -1570,6 +1600,81 @@ void packet_compress(struct Packet* p, u8** compBuffer, u32* compSize) {
 """),
      ("compress2((Bytef*)sCompBuffer, &compressedLen, (Bytef*)p->buffer, sourceSize, Z_BEST_COMPRESSION) == Z_OK", "packet_pack((u8*)sCompBuffer, &compressedLen, (u8*)p->buffer, sourceSize) == Z_OK"),
      ("uncompress((Bytef*)p->buffer, &decompSize, (Bytef*)compBuffer, compSize) == Z_OK", "packet_unpack((u8*)p->buffer, &decompSize, compBuffer, compSize) == Z_OK"))
+
+# A mod can ask for every point of a model. Each became an object of its own, 150 bytes with its places in the
+# tables: a character pack that draws its effects this way took 34 MB for 226,000 of them. A point is now
+# just its address (Lua's light userdata), which needs nothing but the place it is kept in. They belong to
+# models that stay for as long as the scripts do, so there is nothing to mark as gone.
+edit("src/pc/lua/smlua_cobject.h",
+     ("extern int gSmLuaCObjects;\n", """// The object at this place. A point has none, so it is put together in room.
+static inline const CObject *smlua_cobject_at(lua_State *L, int index, CObject *room) {
+    if (lua_type(L, index) != LUA_TLIGHTUSERDATA) { return (const CObject *) lua_touserdata(L, index); }
+    room->pointer = lua_touserdata(L, index);
+    room->lot = LOT_VTX;
+    room->freed = false;
+    room->info = NULL;
+    return room;
+}
+
+extern int gSmLuaCObjects;
+"""))
+edit("src/pc/lua/smlua_cobject.c",
+     ("static int smlua__get_field(lua_State* L) {\n    LUA_STACK_CHECK_BEGIN_NUM(L, 1);\n\n    const CObject *cobj = lua_touserdata(L, 1);\n",
+      "static int smlua__get_field(lua_State* L) {\n    LUA_STACK_CHECK_BEGIN_NUM(L, 1);\n\n    CObject room;\n    const CObject *cobj = smlua_cobject_at(L, 1, &room);\n"),
+     ("static int smlua__set_field(lua_State* L) {\n    LUA_STACK_CHECK_BEGIN(L);\n\n    const CObject *cobj = lua_touserdata(L, 1);\n",
+      "static int smlua__set_field(lua_State* L) {\n    LUA_STACK_CHECK_BEGIN(L);\n\n    CObject room;\n    const CObject *cobj = smlua_cobject_at(L, 1, &room);\n"),
+     ("    const CObject *cobj = lua_touserdata(L, -1);\n    lua_pop(L, 1);\n", "    CObject room;\n    const CObject *cobj = smlua_cobject_at(L, -1, &room);\n    lua_pop(L, 1);\n"),
+     ("    const CObject *a = lua_touserdata(L, 1);\n    const CObject *b = lua_touserdata(L, 2);\n",
+      "    CObject room[2];\n    const CObject *a = smlua_cobject_at(L, 1, &room[0]);\n    const CObject *b = smlua_cobject_at(L, 2, &room[1]);\n"),
+     ("    const CObject *a = lua_touserdata(L, 1);\n    lua_pushboolean(L, !a || a->freed);\n",
+      "    CObject room;\n    const CObject *a = smlua_cobject_at(L, 1, &room);\n    lua_pushboolean(L, !a || a->freed);\n"),
+     ("    gSmLuaCObjectMetatable = luaL_ref(L, LUA_REGISTRYINDEX);\n", """    lua_pushlightuserdata(L, NULL); // all of them share it
+    lua_pushvalue(L, -2);
+    lua_setmetatable(L, -2);
+    lua_pop(L, 1);
+    gSmLuaCObjectMetatable = luaL_ref(L, LUA_REGISTRYINDEX);
+"""))
+edit("src/pc/lua/smlua_utils.c",
+     ("    if (indexType != LUA_TUSERDATA) {\n        LOG_LUA_LINE(\"smlua_to_cobject received", "    if (indexType != LUA_TUSERDATA && indexType != LUA_TLIGHTUSERDATA) {\n        LOG_LUA_LINE(\"smlua_to_cobject received"),
+     ("    CObject *cobject = luaL_checkudata(L, index, \"CObject\");\n", "    CObject room;\n    const CObject *cobject = indexType == LUA_TLIGHTUSERDATA ? smlua_cobject_at(L, index, &room) : luaL_checkudata(L, index, \"CObject\");\n"),
+     ("""        lua_pushnil(L);
+        return NULL;
+    }
+    LUA_STACK_CHECK_BEGIN_NUM(L, 1);
+
+    uintptr_t key = smlua_get_pointer_key(p, lot);
+""", """        lua_pushnil(L);
+        return NULL;
+    }
+    if (lot == LOT_VTX) {
+        lua_pushlightuserdata(L, p);
+        return NULL;
+    }
+    LUA_STACK_CHECK_BEGIN_NUM(L, 1);
+
+    uintptr_t key = smlua_get_pointer_key(p, lot);
+"""),
+     *[("    if (lua_type(gLuaState, index) != LUA_TTABLE && lua_type(gLuaState, index) != LUA_TUSERDATA) {\n        LOG_LUA_LINE(\"" + f,
+        "    if (lua_type(gLuaState, index) != LUA_TTABLE && !lua_isuserdata(gLuaState, index)) {\n        LOG_LUA_LINE(\"" + f)
+       for f in ("smlua_get_integer_field", "smlua_get_number_field", "smlua_get_string_field", "smlua_get_function_field")])
+
+# Out of memory: game/ps3/memory_blocks.c has some put aside for that moment, and the lobby is left at the
+# next picture. What takes the most stops asking for more by then.
+edit("src/pc/network/sync_object.c",
+     ("        so = calloc(1, sizeof(struct SyncObject));\n", "        so = calloc(1, sizeof(struct SyncObject));\n        if (!so) { o->oSyncID = 0; return false; }\n"))
+edit("data/dynos_bin_actor.cpp",
+     ("    // Load data from binary file\n    GfxData *_GfxData = NULL;\n    BinFile *_File = DynOS_Bin_Decompress(aFilename);\n", """    if (!aAddToPack && ps3_out_of_memory()) {
+        PrintError("  No memory left for actor '%s'", aActorName);
+        return NULL;
+    }
+
+    // Load data from binary file
+    GfxData *_GfxData = NULL;
+    BinFile *_File = DynOS_Bin_Decompress(aFilename);
+"""),
+     ('#include "dynos.cpp.h"\n', '#include "dynos.cpp.h"\nextern "C" bool ps3_out_of_memory(void);\n'))
+edit("src/pc/lua/smlua.c",
+     ("        struct Mod* mod = gActiveMods.entries[i];\n        LOG_INFO(\"    %s\", mod->relativePath);\n", "        extern bool ps3_out_of_memory(void);\n        if (ps3_out_of_memory()) { break; }\n        struct Mod* mod = gActiveMods.entries[i];\n        LOG_INFO(\"    %s\", mod->relativePath);\n"))
 
 # The texts of the port's own menus, in every language
 import re
