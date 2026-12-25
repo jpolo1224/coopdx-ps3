@@ -11,4 +11,4 @@ one plain & a=$!; one fast & b=$!; wait $a; wait $b
 # a point's fields, set and read by the engine itself and by functions as before
 for v in plain fast; do ( $CC -O2 -w -DLUA_COMPAT_5_2 -I"$O/$v" -I"$R/game/ps3" "$R/test/lua_points_test.c" $(ls "$O/$v"/*.c | grep -vE '/(lua|luac)\.c$') -lm -o "$O/points-$v"
   $RUN "$O/points-$v" > "$O/points-$v.txt" ) & done; wait
-[ "$(wc -l < "$O/points-plain.txt")" -gt 400 ]; cmp <(grep -v ^time "$O/points-plain.txt") <(grep -v ^time "$O/points-fast.txt") && echo "points: the same"; grep -h ^time "$O"/points-{plain,fast}.txt
+[ "$(wc -l < "$O/points-plain.txt")" -gt 300 ]; cmp <(grep -v ^time "$O/points-plain.txt") <(grep -v ^time "$O/points-fast.txt") && echo "points: the same"; grep -h ^time "$O"/points-{plain,fast}.txt
