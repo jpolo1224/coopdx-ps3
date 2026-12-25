@@ -1866,3 +1866,71 @@ print("patch-game: ok")
 
 # This stands there while packs are checked and loaded too, at every start
 edit("data/dynos_gfx_init.cpp", ('"Generating DynOS Pack:\\n', '"Preparing DynOS Pack:\\n'))
+
+# A script that fails 30 times a second: each failure left one value on Lua's stack, and every call to a script
+# moves the whole stack twice to put the error handler at its bottom. After two minutes that was half of the game's
+# time. The handler now goes right below the function, so what lies deeper costs nothing, and the leftovers go.
+edit("src/pc/lua/smlua.c",
+     ("    int errorHandlerIndex = 1;\n", "    int errorHandlerIndex = lua_gettop(L) - nargs - 1; // right below the function and what it is given\n"),
+     ("int smlua_error_handler(lua_State* L) {\n", """#include "pc/utils/misc.h"
+
+// The same message comes once in ten seconds, with how often it was. Writing a failure out 30 times a second,
+// to the log and to the console, takes longer than the script itself.
+u32 gSmLuaLogged = 0;
+
+bool smlua_log_this(const char* text) {
+    static struct { u32 hash, more; f32 at; } sSaid[64];
+    u32 hash = 2166136261u;
+    for (const char* c = text; *c; c++) { hash = (hash ^ (u8) *c) * 16777619u; }
+    if (!hash) { hash = 1; }
+    f32 now = clock_elapsed();
+    int oldest = 0;
+    for (int i = 0; i < 64; i++) {
+        if (sSaid[i].hash == hash) {
+            if (now - sSaid[i].at < 10) { sSaid[i].more++; return false; }
+            if (sSaid[i].more) { printf("[LUA] %u more times:\\n", sSaid[i].more); }
+            sSaid[i].more = 0;
+            sSaid[i].at = now;
+            gSmLuaLogged++;
+            return true;
+        }
+        if (!sSaid[i].hash) { oldest = i; break; }
+        if (sSaid[i].at < sSaid[oldest].at) { oldest = i; }
+    }
+    sSaid[oldest].hash = hash;
+    sSaid[oldest].more = 0;
+    sSaid[oldest].at = now;
+    gSmLuaLogged++;
+    return true;
+}
+
+int smlua_error_handler(lua_State* L) {
+    u32 logged = gSmLuaLogged;
+"""),
+     ('        LOG_LUA("%s", lua_tostring(L, -1));\n    }\n    smlua_logline();\n',
+      '        LOG_LUA("%s", lua_tostring(L, -1));\n        if (logged == gSmLuaLogged) { return 0; } // the same as a moment ago\n    }\n    smlua_logline();\n'),
+     ("    audio_sample_destroy_pending_copies();\n", """    // No script is running here, so nothing belongs on the stack
+    lua_Debug running;
+    int left = lua_gettop(L);
+    if (left && !lua_getstack(L, 0, &running)) {
+        static u32 sLeft = 0;
+        static f32 sLeftAt = 0;
+        sLeft += left;
+        lua_settop(L, 0);
+        if (clock_elapsed() - sLeftAt > 30) {
+            printf("lua: %u values left on the stack\\n", sLeft);
+            sLeft = 0;
+            sLeftAt = clock_elapsed();
+        }
+    }
+
+    audio_sample_destroy_pending_copies();
+"""))
+
+edit("src/pc/lua/smlua.h",
+     ("#define LOG_LUA(...) { \\\n    if (!gSmLuaSuppressErrors) { \\\n        printf(\"[LUA] \"); \\\n        printf(__VA_ARGS__); \\\n        printf(\"\\n\"); \\\n        smlua_mod_error(); \\\n        snprintf(gDjuiConsoleTmpBuffer, CONSOLE_MAX_TMP_BUFFER, __VA_ARGS__); \\\n        sys_swap_backslashes(gDjuiConsoleTmpBuffer); \\\n        djui_console_message_create(gDjuiConsoleTmpBuffer, CONSOLE_MESSAGE_ERROR); \\\n    } \\\n}\n",
+      "extern u32 gSmLuaLogged;\nbool smlua_log_this(const char* text);\n\n#define LOG_LUA(...) { \\\n    if (!gSmLuaSuppressErrors) { \\\n        snprintf(gDjuiConsoleTmpBuffer, CONSOLE_MAX_TMP_BUFFER, __VA_ARGS__); \\\n        if (smlua_log_this(gDjuiConsoleTmpBuffer)) { \\\n            printf(\"[LUA] \"); \\\n            printf(__VA_ARGS__); \\\n            printf(\"\\n\"); \\\n            smlua_mod_error(); \\\n            snprintf(gDjuiConsoleTmpBuffer, CONSOLE_MAX_TMP_BUFFER, __VA_ARGS__); \\\n            sys_swap_backslashes(gDjuiConsoleTmpBuffer); \\\n            djui_console_message_create(gDjuiConsoleTmpBuffer, CONSOLE_MESSAGE_ERROR); \\\n        } \\\n    } \\\n}\n"))
+
+edit("src/pc/lua/smlua_hooks.c",
+     ("        bool init = object->curBhvCommand == object->initBhvCommand;\n", "        bool init = object->curBhvCommand == object->initBhvCommand;\n        int top = lua_gettop(L);\n"),
+     ('                    (init ? "init" : "loop"), hooked->behaviorId\n                );\n                return;\n', '                    (init ? "init" : "loop"), hooked->behaviorId\n                );\n                lua_settop(L, top); // the error is still on the stack\n                return;\n'))
