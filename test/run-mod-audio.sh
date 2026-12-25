@@ -9,7 +9,8 @@ for k in a b; do [ $k = a ] && G=$A || G=$B; mkdir -p "$O/$k"
   # has no such rest, so neither side gets it here.
   sed 's|^    /\* If the sound is at the end it means we want to start from the start again. \*/|    { ma_node_base *n = (ma_node_base *) pSound; n->cachedFrameCountOut = n->cachedFrameCountIn = n->consumedFrameCountIn = 0; pSound->processingCacheFramesRemaining = 0; ma_resampler_reset(\&pSound->engineNode.resampler); }|; s|"miniaudio.h"|"src/pc/utils/miniaudio.h"|; s|"stb_vorbis.c"|"src/pc/utils/stb_vorbis.c"|' "$G/src/pc/utils/miniaudio.c" > "$O/$k/miniaudio.c"
   grep -q 'consumedFrameCountIn = 0; pSound' "$O/$k/miniaudio.c" || { echo "FAIL: miniaudio changed"; exit 1; }
-  cc -O2 -g -w -fsanitize=${SAN:-address} -DMA_NO_DEVICE_IO -DMA_NO_RESOURCE_MANAGER -DMA_NO_GENERATION -DMA_NO_ENCODING -I"$O/$k" -I"$G" "$T/mod_audio_test.c" "$O/$k/miniaudio.c" "$G/src/pc/utils/stb_vorbis.c" -o "$O/$k/test" -lm -lpthread &
+  D=; [ $k = b ] && D=-DKEEPS
+  cc $D -O2 -g -w -fsanitize=${SAN:-address} -DMA_NO_DEVICE_IO -DMA_NO_RESOURCE_MANAGER -DMA_NO_GENERATION -DMA_NO_ENCODING -I"$O/$k" -I"$G" "$T/mod_audio_test.c" "$O/$k/miniaudio.c" "$G/src/pc/utils/stb_vorbis.c" -o "$O/$k/test" -lm -lpthread &
 done; wait
 PCM="$O/a/pcm" "$O/a/test" "$@" > "$O/a/log" & A=$!; PCM="$O/b/pcm" "$O/b/test" "$@" > "$O/b/log" & B=$!
 wait $A && wait $B || { echo "FAIL: stopped"; exit 1; }

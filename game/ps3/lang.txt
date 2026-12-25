@@ -41,6 +41,7 @@ ADDING_TEXT = Copying from the USB drive.\nPlease leave it in until this is done
 ADDED = Added: %d\nTurn them on in the list.
 ADD_FAILED = Could not add:\n%s
 FULL = These mods fill the PS3's memory.\nTurning off your DynOS packs makes room.
+LEFT = The PS3 ran out of memory, so you left the lobby.\nTurning off your DynOS packs makes room.
 LOADING = Loading mods.\nBig ones can take a moment.
 KEYBOARD = The keyboard could not open.\nTurning some mods off makes room for it.
 == German
@@ -84,6 +85,7 @@ ADDING_TEXT = Es wird vom USB-Stick kopiert.\nBitte lass ihn stecken, bis alles 
 ADDED = Hinzugefügt: %d\nSchalte sie in der Liste ein.
 ADD_FAILED = Konnte nicht hinzugefügt werden:\n%s
 FULL = Diese Mods füllen den Speicher der PS3.\nSchalte deine DynOS-Pakete aus, um Platz zu schaffen.
+LEFT = Der Speicher der PS3 war voll, daher hast du die Lobby verlassen.\nSchalte deine DynOS-Pakete aus, um Platz zu schaffen.
 LOADING = Mods werden geladen.\nBei großen kann das etwas dauern.
 KEYBOARD = Die Tastatur konnte nicht geöffnet werden.\nSchalte ein paar Mods aus, um Platz zu schaffen.
 == French
@@ -127,6 +129,7 @@ ADDING_TEXT = Copie depuis la clé USB.\nLaisse-la branchée jusqu'à la fin.
 ADDED = Ajoutés : %d\nActive-les dans la liste.
 ADD_FAILED = Impossible d'ajouter :\n%s
 FULL = Ces mods remplissent la mémoire de la PS3.\nDésactive tes packs DynOS pour faire de la place.
+LEFT = La mémoire de la PS3 était pleine, tu as donc quitté le salon.\nDésactive tes packs DynOS pour faire de la place.
 LOADING = Chargement des mods.\nLes plus gros peuvent prendre un moment.
 KEYBOARD = Le clavier n'a pas pu s'ouvrir.\nDésactiver quelques mods lui fait de la place.
 == Spanish
@@ -170,6 +173,7 @@ ADDING_TEXT = Copiando desde la memoria USB.\nNo la quites hasta que termine.
 ADDED = Añadidos: %d\nActívalos en la lista.
 ADD_FAILED = No se pudo añadir:\n%s
 FULL = Estos mods llenan la memoria de la PS3.\nDesactiva tus packs DynOS para hacer sitio.
+LEFT = La memoria de la PS3 se llenó y saliste de la sala.\nDesactiva tus packs DynOS para hacer sitio.
 LOADING = Cargando mods.\nLos grandes pueden tardar un momento.
 KEYBOARD = No se pudo abrir el teclado.\nDesactivar algunos mods le hace sitio.
 == Italian
@@ -213,6 +217,7 @@ ADDING_TEXT = Copia dalla chiavetta USB.\nLasciala collegata fino alla fine.
 ADDED = Aggiunti: %d\nAttivali nell'elenco.
 ADD_FAILED = Impossibile aggiungere:\n%s
 FULL = Queste mod riempiono la memoria della PS3.\nDisattiva i tuoi pacchetti DynOS per fare spazio.
+LEFT = La memoria della PS3 era piena, quindi hai lasciato la lobby.\nDisattiva i tuoi pacchetti DynOS per fare spazio.
 LOADING = Caricamento delle mod.\nQuelle grandi possono richiedere un momento.
 KEYBOARD = Impossibile aprire la tastiera.\nDisattivare alcune mod libera spazio.
 == Portuguese
@@ -256,6 +261,7 @@ ADDING_TEXT = Copiando do pen drive.\nDeixe-o conectado até terminar.
 ADDED = Adicionados: %d\nAtive-os na lista.
 ADD_FAILED = Não foi possível adicionar:\n%s
 FULL = Estes mods enchem a memória do PS3.\nDesative seus pacotes DynOS para liberar espaço.
+LEFT = A memória do PS3 acabou e você saiu da sala.\nDesative seus pacotes DynOS para liberar espaço.
 LOADING = Carregando mods.\nOs grandes podem demorar um pouco.
 KEYBOARD = O teclado não pôde ser aberto.\nDesativar alguns mods libera espaço.
 == Dutch
@@ -299,6 +305,7 @@ ADDING_TEXT = Er wordt gekopieerd vanaf de USB-stick.\nLaat hem zitten tot het k
 ADDED = Toegevoegd: %d\nZet ze aan in de lijst.
 ADD_FAILED = Kon niet toevoegen:\n%s
 FULL = Deze mods vullen het geheugen van de PS3.\nZet je DynOS-pakketten uit om ruimte te maken.
+LEFT = Het geheugen van de PS3 was vol, dus je hebt de lobby verlaten.\nZet je DynOS-pakketten uit om ruimte te maken.
 LOADING = Mods worden geladen.\nGrote mods kunnen even duren.
 KEYBOARD = Het toetsenbord kon niet worden geopend.\nZet een paar mods uit om ruimte te maken.
 == Polish
@@ -342,6 +349,7 @@ ADDING_TEXT = Kopiowanie z pendrive'a.\nNie odłączaj go, aż się zakończy.
 ADDED = Dodano: %d\nWłącz je na liście.
 ADD_FAILED = Nie udało się dodać:\n%s
 FULL = Te mody zapełniają pamięć PS3.\nWyłącz paczki DynOS, aby zwolnić miejsce.
+LEFT = Pamięć PS3 się zapełniła, więc opuszczono lobby.\nWyłącz paczki DynOS, aby zwolnić miejsce.
 LOADING = Wczytywanie modów.\nDuże mogą chwilę potrwać.
 KEYBOARD = Nie udało się otworzyć klawiatury.\nWyłączenie kilku modów zwolni miejsce.
 == Czech
@@ -385,6 +393,7 @@ ADDING_TEXT = Kopíruje se z USB disku.\nNech ho připojený, dokud to neskonč�
 ADDED = Přidáno: %d\nZapni je v seznamu.
 ADD_FAILED = Nepodařilo se přidat:\n%s
 FULL = Tyto mody zaplní paměť PS3.\nVypni své balíčky DynOS, uvolníš tak místo.
+LEFT = Paměť PS3 se zaplnila, proto jsi opustil lobby.\nVypni své balíčky DynOS, uvolníš tak místo.
 LOADING = Načítání modů.\nVelké mohou chvíli trvat.
 KEYBOARD = Klávesnici se nepodařilo otevřít.\nVypnutím některých modů uvolníš místo.
 == Russian
@@ -428,6 +437,7 @@ ADDING_TEXT = Копирование с USB-накопителя.\nНе откл
 ADDED = Добавлено: %d\nВключите их в списке.
 ADD_FAILED = Не удалось добавить:\n%s
 FULL = Эти моды заполняют память PS3.\nВыключите паки DynOS, чтобы освободить место.
+LEFT = Память PS3 закончилась, и вы вышли из лобби.\nВыключите паки DynOS, чтобы освободить место.
 LOADING = Загрузка модов.\nБольшие могут загружаться дольше.
 KEYBOARD = Не удалось открыть клавиатуру.\nОтключите несколько модов, чтобы освободить память.
 == Japanese
@@ -471,5 +481,6 @@ ADDING_TEXT = USBメモリからコピーしています。\n完了するまで�
 ADDED = 追加しました: %d\n一覧で有効にしてください。
 ADD_FAILED = 追加できませんでした:\n%s
 FULL = このMODでPS3のメモリがいっぱいです。\nDynOSパックを無効にすると空きができます。
+LEFT = PS3のメモリがいっぱいになったため、ロビーから出ました。\nDynOSパックを無効にすると空きができます。
 LOADING = MODを読み込んでいます。\n大きいMODは少し時間がかかります。
 KEYBOARD = キーボードを開けませんでした。\nMODをいくつかオフにすると空きができます。

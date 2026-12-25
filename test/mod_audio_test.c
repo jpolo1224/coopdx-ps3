@@ -41,6 +41,14 @@ static void normalize_path(char *p) { (void) p; }
 #define f_read fread
 #define f_close fclose
 #define f_delete(f) ((void) (f))
+// Memory is always short here, so that files are given back and read again all the time
+u32 ps3_system_memory(void) { return 0; }
+#ifdef KEEPS
+void smlua_audio_trim(u32 most);
+#define TRIM(frame) if (!(frame % 40)) smlua_audio_trim(frame % 120 ? 100000 : 0)
+#else
+#define TRIM(frame)
+#endif
 #include "audio_part.c"
 
 int main(int c, char **v) {
@@ -52,6 +60,7 @@ int main(int c, char **v) {
     for (int i = 0; i < n; i++) { stream[i] = RND % 4 == 0; a[i] = stream[i] ? audio_stream_load(v[i + 1]) : audio_sample_load(v[i + 1]); if (!a[i]) return 1; }
     u64 quiet = 0; FILE *pcm = fopen(getenv("PCM"), "wb");
     for (int frame = 0; frame < 60 * 60 * 3; frame++) {
+        TRIM(frame);
         for (int k = RND % 5 == 0 ? 1 + RND % 3 : 0; k; k--) {
             int i = RND % n; struct ModAudio *x = a[i]; Vec3f at = { 0 }; f32 vol = (RND % 100) / 100.f; if (RND % 3) i %= 12, x = a[i];
             if (!x) continue;

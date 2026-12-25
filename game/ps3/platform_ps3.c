@@ -238,6 +238,13 @@ u32 ps3_free_memory(void) {
     return info.available + (u32) mallinfo().fordblks;
 }
 
+// The first of the two: what the system has left
+u32 ps3_system_memory(void) {
+    volatile struct { u32 total, available; } info = { 0, 0 };
+    lv2syscall1(352, (u64) &info);
+    return info.available;
+}
+
 // Free disk space is asked for on a thread of its own: an emulator may add up every installed game to
 // answer, which takes seconds. Everything of ours is on the one disk.
 static volatile u64 sDiskFree = PS3_DISK_UNKNOWN;
@@ -299,10 +306,39 @@ static void spare_memory(u32 available) {
     printf("memory: only %u MB free, Lua cleared %d KB\n", available >> 20, was - is);
 }
 
+// True once there is so little left that nothing more should be loaded
+bool ps3_out_of_memory(void) {
+    extern int ps3_memory_short(void);
+    return ps3_memory_short();
+}
+
+// Something did not get its memory, or only from what was put aside for that. If clearing up does not help,
+// the lobby is too big for a PS3: leave it, and say why.
+static void rescue_memory(void) {
+    extern int ps3_memory_was_short(void);
+    extern int smlua_memory(bool clear);
+    extern void smlua_audio_trim(u32 most);
+    extern void djui_panel_pause_quit_yes(struct DjuiBase *caller);
+    if (!ps3_memory_was_short()) return;
+    ps3_log_memory("ran out");
+    smlua_audio_trim(0);
+    smlua_memory(true);
+    ps3_log_memory("cleared up");
+    if (ps3_free_memory() > 10 * 1024 * 1024) return;
+    if (gNetworkType == NT_NONE) { sNotice = DLANG(PS3, FULL); return; }
+    djui_panel_pause_quit_yes(NULL);
+    sNotice = DLANG(PS3, LEFT);
+}
+
 static void log_memory(void) {
+    extern void ps3_memory_put_aside(void);
+    extern void smlua_audio_trim(u32 most);
     static u32 frame, lowest = 0xffffffff;
     if (frame++ % 60) return;
     u32 now = ps3_free_memory();
+    u32 system = ps3_system_memory();
+    if (system < 40 * 1024 * 1024) smlua_audio_trim(system < 16 * 1024 * 1024 ? 1024 * 1024 : 4 * 1024 * 1024);
+    if (system > 16 * 1024 * 1024) ps3_memory_put_aside();
     spare_memory(now);
     if (frame % 3600 == 61) ps3_log_memory("now");
     if (now + 4 * 1024 * 1024 > lowest) return;
@@ -331,7 +367,7 @@ static void host_update(void) {
     sHost.now = false;
 }
 
-static void window_main_loop(void (*frame)(void)) { kb_update(); frame(); host_update(); log_memory(); tex_packs_update(); add_files_update(); if (sNotice && gDjuiRoot) { djui_popup_create(sNotice, 2); sNotice = NULL; } if (rsx_video_quit_requested()) game_exit(); }
+static void window_main_loop(void (*frame)(void)) { kb_update(); frame(); rescue_memory(); host_update(); log_memory(); tex_packs_update(); add_files_update(); if (sNotice && gDjuiRoot) { djui_popup_create(sNotice, 2); sNotice = NULL; } if (rsx_video_quit_requested()) game_exit(); }
 static void window_dimensions(uint32_t *w, uint32_t *h) { *w = gRsxWidth; *h = gRsxHeight; }
 static void window_events(void) {}
 static bool window_start_frame(void) { return true; }
