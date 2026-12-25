@@ -811,13 +811,15 @@ void djui_panel_dynos_create(struct DjuiBase* caller) {
      ("djui_button_create(body, DLANG(DYNOS, OPEN_DYNOS_FOLDER), DJUI_BUTTON_STYLE_NORMAL, djui_panel_dynos_open_folder);", "djui_button_create(body, DLANG(PS3, ADD_PACKS), DJUI_BUTTON_STYLE_NORMAL, add_files_menu_packs);"),
      ("static void djui_panel_dynos_open_folder(UNUSED struct DjuiBase* caller) {\n    open_folder(fs_get_write_path(\"/dynos\"));\n}\n", ""))
 edit("src/pc/djui/djui_panel_host_mods.c",
-     ('#include "djui.h"\n', '#include "djui.h"\n#include "add_files.h"\n'),
+     ('#include "djui.h"\n', '#include "djui.h"\n#include "add_files.h"\n#include "kept_mods.h"\n'),
      ("""                struct DjuiButton* button1 = djui_button_left_create(&rect2->base, DLANG(HOST_MODS, BROWSE_MODS), DJUI_BUTTON_STYLE_NORMAL, djui_mod_website_open);
                 struct DjuiButton* button2 = djui_button_right_create(&rect2->base, DLANG(HOST_MODS, OPEN_MOD_FOLDER), DJUI_BUTTON_STYLE_NORMAL, djui_mod_folder_open);
                 djui_base_set_size(&button1->base, 0.485f, 45);
                 djui_base_set_size(&button2->base, 0.485f, 45);
-""", """                struct DjuiButton* button1 = djui_button_create(&rect2->base, DLANG(PS3, ADD_MODS), DJUI_BUTTON_STYLE_NORMAL, add_files_menu_mods);
-                djui_base_set_size(&button1->base, 1.0f, 45);
+""", """                struct DjuiButton* button1 = djui_button_left_create(&rect2->base, DLANG(PS3, ADD_MODS), DJUI_BUTTON_STYLE_NORMAL, add_files_menu_mods);
+                struct DjuiButton* button2 = djui_button_right_create(&rect2->base, DLANG(PS3, DELETE_MODS), DJUI_BUTTON_STYLE_NORMAL, kept_mods_menu);
+                djui_base_set_size(&button1->base, 0.485f, 45);
+                djui_base_set_size(&button2->base, 0.485f, 45);
 """),
      ('static void djui_mod_website_open(UNUSED struct DjuiBase* caller) {\n    open_url("https://mods.sm64coopdx.com/mods/");\n}\n\nstatic void djui_mod_folder_open(UNUSED struct DjuiBase* caller) {\n    open_folder(fs_get_write_path("/mods"));\n}\n\n', ""))
 
@@ -2087,3 +2089,6 @@ edit("src/pc/lua/utils/smlua_gfx_utils.c",
 """))
 edit("src/pc/lua/smlua_utils.c",
      ("        lua_rawgeti(L, LUA_REGISTRYINDEX, table);\n", "        lua_rawgeti(L, LUA_REGISTRYINDEX, table);\n        luaL_unref(L, LUA_REGISTRYINDEX, table);\n"))
+# Why CoopNet took the player out of a lobby, for the log
+edit("src/pc/network/coopnet/coopnet.c",
+     ("static void coopnet_on_error(enum MPacketErrorNumber error, uint64_t tag) {\n", "static void coopnet_on_error(enum MPacketErrorNumber error, uint64_t tag) {\n    printf(\"coopnet: error %d, about player %d\\n\", (int) error, error == MERR_PEER_FAILED ? (int) coopnet_user_id_to_local_index(tag) : -1);\n"))
