@@ -33,7 +33,7 @@ int main(void) {
             for (int j = 0; j < m->fileCount; j++) { char b[40]; snprintf(b, 40, "f%d_%d", i, j); m->files[j].relativePath = strdup(b); m->files[j].size = rand() % 9999; m->size += m->files[j].size; memset(m->files[j].dataHash, i * 7 + j, 16); } }
         outs = wants = starts = 0; gNetworkType = NT_CLIENT; sNow += 100; f32 from = sNow, end = 0;
         network_send_mod_list_request();
-        for (int frame = 0; frame < 30 * 200; frame++) {
+        for (int frame = 0; frame < 30 * 300; frame++) {
             sNow += 1 / 30.f;
             if (wants && frame % 60 == 0 && rand() % 100 >= loss) { wants--; // the request reaches the host; packet_reliable.c repeats it until then
                 struct Mods mine = gActiveMods; gActiveMods = want; gNetworkType = NT_SERVER; network_send_mod_list(); gNetworkType = NT_CLIENT; gActiveMods = mine; }

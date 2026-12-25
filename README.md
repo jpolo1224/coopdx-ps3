@@ -42,6 +42,8 @@ You can also copy the file yourself to `dev_hdd0/game/COOPDX001/USRDIR/user/`.
 3. In the game, choose **Add Mods** in the host menu's mod list, or **Add Packs** in the DynOS menu. Pick what you want and press **Add**.
 4. Turn them on in the list.
 
+To make room again, choose **Delete Mods** in the mods menu: pick mods of your own, or delete everything that was downloaded from lobbies.
+
 When you turn on a pack with its own textures, the game offers to prepare it for PS3. This is only needed once per pack. You can keep the original pictures, or delete them to save space.
 
 ## Controls
