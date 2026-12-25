@@ -319,9 +319,9 @@ static void spare_memory(u32 available) {
     int was = smlua_memory(false), is = smlua_memory(true);
     printf("memory: only %u MB free, Lua cleared %d KB\n", available >> 20, was - is);
     extern struct lua_State *gLuaState;
-    extern void smlua_census(void);
+    extern void smlua_census(int start);
     static struct lua_State *counted;
-    if (gLuaState && counted != gLuaState) { counted = gLuaState; smlua_census(); }
+    if (gLuaState && counted != gLuaState) { counted = gLuaState; smlua_census(0); }
 }
 
 // True once there is so little left that nothing more should be loaded

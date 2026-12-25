@@ -1192,6 +1192,8 @@ void smlua_init(void) {
     extern void ps3_notice(const char *message);
     extern void ps3_log_memory(const char *when);
     ps3_log_memory("mods loaded");
+    extern void smlua_census(int start);
+    smlua_census(1);
     extern f64 gLoadTime[4];
     printf("load: %.1f s checking files, %.1f s models and pictures, %.1f s reading scripts, %.1f s running them\\n", gLoadTime[0], gLoadTime[1], gLoadTime[2], gLoadTime[3]);
     memset(gLoadTime, 0, sizeof(gLoadTime));
@@ -2026,3 +2028,38 @@ edit("src/pc/djui/djui_panel_join_message.c",
      ('snprintf(tmp, DOWNLOAD_ESTIMATE_LENGTH + 4, "%s\\n...", gDownloadEstimate)', 'snprintf(tmp, sizeof(tmp), "%s\\n...", what)'),
      ('snprintf(tmp, DOWNLOAD_ESTIMATE_LENGTH + 4, "%s\\n.",   gDownloadEstimate)', 'snprintf(tmp, sizeof(tmp), "%s\\n.", what)'),
      ('snprintf(tmp, DOWNLOAD_ESTIMATE_LENGTH + 4, "%s\\n..",  gDownloadEstimate)', 'snprintf(tmp, sizeof(tmp), "%s\\n..", what)'))
+
+# Counting a model's points for each one that is asked for made a mod's first use of its effects stop the game
+edit("src/pc/lua/utils/smlua_gfx_utils.c",
+     ("    if (offset >= vtx_get_count(vtx)) { return NULL; }\n\n    return &vtx[offset];", """    static Vtx *last = NULL;
+    static u32 count = 0;
+    if (vtx != last || offset >= count || memcmp(&vtx[count], SENTINEL_VTX, sizeof(Vtx)) != 0) {
+        count = vtx_get_count(vtx);
+        last = vtx;
+    }
+    if (offset >= count) { return NULL; }
+
+    return &vtx[offset];"""))
+
+# A list of numbers a mod keeps after making an animation of it takes 16 bytes for each, 7 MB in one mod. The game has
+# them in 2 bytes, so the list is emptied and reads them from there. Changing it brings its own numbers back.
+edit("src/pc/lua/utils/smlua_anim_utils.c",
+     ("void smlua_anim_util_register_animation(", """const u16 *smlua_anim_util_numbers(const char *name, bool index, u32 *count) {
+    struct CustomAnimation *node = name ? get_custom_animation_node(name) : NULL;
+    if (!node) { return NULL; }
+    *count = index ? node->anim->indexLength : node->anim->valuesLength;
+    return (const u16 *) (index ? node->anim->index : node->anim->values);
+}
+
+void smlua_anim_util_register_animation("""))
+edit("src/pc/lua/smlua_functions.c",
+     ("static u16 *smlua_to_u16_list(", '#include "lua_lists.h"\n\nstatic u16 *smlua_to_u16_list('),
+     ("    u32 valuesLength = 0;\n    u16 *values = (u16 *) smlua_to_u16_list(L, 7, &valuesLength);", "    lua_list_restore(L, 7);\n    lua_list_restore(L, 8);\n    u32 valuesLength = 0;\n    u16 *values = (u16 *) smlua_to_u16_list(L, 7, &valuesLength);"),
+     ("    smlua_anim_util_register_animation(name, flags, animYTransDivisor, startFrame, loopStart, loopEnd, values, valuesLength, index, indexLength);\n", """    smlua_anim_util_register_animation(name, flags, animYTransDivisor, startFrame, loopStart, loopEnd, values, valuesLength, index, indexLength);
+    extern const u16 *smlua_anim_util_numbers(const char *name, bool index, u32 *count);
+    for (int i = 0; i < 2; i++) {
+        u32 count = 0;
+        const u16 *numbers = smlua_anim_util_numbers(name, i, &count);
+        if (numbers) { lua_list_replace(L, 7 + i, numbers, count); }
+    }
+"""))

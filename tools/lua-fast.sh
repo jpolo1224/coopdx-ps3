@@ -10,7 +10,9 @@ def edit(name, *pairs):
         s = s.replace(old, new)
     open(sys.argv[1] + "/" + name, "w").write(s)
 # t[i] with a whole number inside the array: no calls. Setting does what luaV_finishset does for such a slot.
+# and a field of a point (lua_points.h)
 edit("lvm.c",
+ ('#include "lvm.h"\n', '#include "lvm.h"\n#include "lua_points.h"\n'),
  ("""        TValue *rc = RKC(i);
         gettableProtected(L, rb, rc, ra);
 """, """        TValue *rc = RKC(i);
@@ -19,6 +21,7 @@ edit("lvm.c",
           lua_Unsigned n = l_castS2U(ivalue(rc)) - 1;
           if (n < h->sizearray && !ttisnil(&h->array[n])) { setobj2s(L, ra, &h->array[n]); vmbreak; }
         }
+        else if (ttislightuserdata(rb) && lua_point_get(L, rb, rc, ra)) { vmbreak; }
         gettableProtected(L, rb, rc, ra);
 """),
  ("        settableProtected(L, ra, rb, rc);\n", """        if (ttisinteger(rb) && ttistable(ra)) {
@@ -31,6 +34,7 @@ edit("lvm.c",
             vmbreak;
           }
         }
+        else if (ttislightuserdata(ra) && lua_point_set(L, ra, rb, rc)) { vmbreak; }
         settableProtected(L, ra, rb, rc);
 """))
 # min and max of two whole numbers; floor and ceil of ordinary numbers
