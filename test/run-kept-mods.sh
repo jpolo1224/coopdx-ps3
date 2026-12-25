@@ -6,7 +6,8 @@ mkdir -p "$W/user/mods/mine" "$W/user/sav"; echo a > "$W/user/mods/mine/main.lua
 for l in 7E6582 ADE2B6 EMPTY; do mkdir -p "$W/user/.tmp/$l"; done
 for i in $(seq 300); do mkdir -p "$W/user/.tmp/7E6582/mod$((i % 20))/actors/.x"; printf 12345 > "$W/user/.tmp/7E6582/mod$((i % 20))/actors/.x/$i.bin"; done
 printf 1234567 > "$W/user/.tmp/ADE2B6/main.lua"
-"$W/t" "$W/user/.tmp" | tee "$W/out"
+echo c > "$W/user/mods/one.lua"
+"$W/t" "$W/user/.tmp" "$W/user/mods/one.lua" | tee "$W/out"
 [ "$(head -2 "$W/out" | sort -u)" = "301 1507" ]
-[ ! -e "$W/user/.tmp" ] && [ -s "$W/user/mods/mine/main.lua" ] && [ -s "$W/user/mod.cache" ] && [ -d "$W/user/sav" ]
+[ ! -e "$W/user/.tmp" ] && [ ! -e "$W/user/mods/one.lua" ] && [ -s "$W/user/mods/mine/main.lua" ] && [ -s "$W/user/mod.cache" ] && [ -d "$W/user/sav" ]
 echo PASS

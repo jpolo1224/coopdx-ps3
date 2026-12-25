@@ -1,4 +1,4 @@
-// Adds up and deletes the mods that came from lobbies. The menu is in kept_mods_menu.c.
+// Adds up and deletes mods. The menu is in kept_mods_menu.c.
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,4 +32,19 @@ bool kept_mods_folder(const char *folder, bool delete_it, volatile int *files, u
         if (delete_it && !rmdir(folder)) return true;
     }
     return ok && !delete_it;
+}
+
+bool kept_mods_item(const char *path, bool delete_it, volatile int *files, uint64_t *bytes) {
+    struct stat s;
+    if (stat(path, &s)) return false;
+    if (S_ISDIR(s.st_mode)) return kept_mods_folder(path, delete_it, files, bytes);
+    if (delete_it && unlink(path)) return false;
+    ++*files;
+    *bytes += s.st_size;
+    return true;
+}
+
+bool kept_mods_is_own(const char *path, const char *own, const char *name) {
+    size_t n = strlen(own);
+    return n && name[0] && name[0] != '.' && !strchr(name, '/') && !strncmp(path, own, n) && path[n] == '/' && !strcmp(path + n + 1, name);
 }
