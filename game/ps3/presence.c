@@ -23,20 +23,22 @@ void presence_text(char *text, int size, const char *state, const char *const *n
 #include "pc/mods/mods.h"
 #include "pc/network/network.h"
 #include "pc/network/network_player.h"
+#include "pc/network/version.h"
 #include "pc/utils/misc.h"
 
 #define FOLDER "/dev_hdd0/game/COOPDX001/USRDIR/"
 
 void presence_update(void) {
-    static char sWas[256];
+    static char sWas[320];
     static f32 sNext;
     f32 now = clock_elapsed();
     if (now < sNext) return;
     sNext = now + 5;
 
-    char text[SIZE], file[256];
+    char text[SIZE], details[SIZE], file[320];
     int players = 0, max = 0;
-    if (gDjuiInMainMenu || gNetworkType == NT_NONE) snprintf(text, sizeof(text), "In the menus");
+    snprintf(details, sizeof(details), "%s", get_version());
+    if (gDjuiInMainMenu || gNetworkType == NT_NONE) snprintf(text, sizeof(text), "In the menus.");
     else {
         static char sNames[64][128];
         const char *names[64];
@@ -49,9 +51,14 @@ void presence_update(void) {
         }
         players = network_player_connected_count();
         max = gServerSettings.maxPlayers;
-        presence_text(text, sizeof(text), players > 1 || max == 1 ? "Playing!" : "Waiting for players...", names, count);
+        snprintf(text, sizeof(text), "%s", players > 1 || max == 1 ? "Playing!" : "Waiting for players...");
+        if (count) {
+            char version[32];
+            snprintf(version, sizeof(version), "%s -", get_version());
+            presence_text(details, sizeof(details), version, names, count);
+        }
     }
-    int n = snprintf(file, sizeof(file), "text=%s\n", text);
+    int n = snprintf(file, sizeof(file), "text=%s\ndetails=%s\n", text, details);
     if (players > 0 && players <= max) snprintf(file + n, sizeof(file) - n, "players=%d\nmax=%d\n", players, max);
     if (!strcmp(file, sWas)) return;
     // in one go, so that nobody reads half of it
