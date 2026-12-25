@@ -26,3 +26,19 @@ local fz = setmetatable({nil, 2}, {__newindex = {}}) fz[1] = 3 print(rawget(fz, 
 local m = {1, 2, 3} m.__index = m; local o = setmetatable({}, m) print(o[2], o[4]) m[2] = nil m[2] = 6 print(o[2]) p(function() local n; return n[1] end) p(function() local n = 5; n[1] = 2 end) p(function() local q = {} q[nil] = 1 end) p(function() local s = "abc"; return s[1] end)
 -- the collector must see what is stored in old lists
 local old = {} for i = 1, 200 do old[i] = 0 end collectgarbage() for r = 1, 200 do for i = 1, 200 do old[i] = {r, i} end collectgarbage("step", 1) end local ok = true for i = 1, 200 do ok = ok and old[i][1] == 200 and old[i][2] == i end print(ok)
+
+-- comparing numbers of both kinds, and the jumps after them
+local cmp = {0, 1, -1, 0.0, -0.0, 0.5, -0.5, 1.0, 2^53, 2^53 + 1, -2^53, 1 << 53, (1 << 53) + 1, -(1 << 53) - 1, (1 << 62) + 1, 2.0^62, 2.0^63, -2.0^63, mi, ma, 1e308, 1/0, -1/0, 0/0}
+for i, a in ipairs(cmp) do for j, b in ipairs(cmp) do
+  local r = 0 if a < b then r = r + 1 end if a <= b then r = r + 2 end if a > b then r = r + 4 end if not (a >= b) then r = r + 8 end while a < b do r = r + 16 break end print("cmp", i, j, r, a < b, a <= b, a < 0, a <= 1, 0 < b, 1.0 <= b)
+end end
+local mt = {__lt = function(a, b) return a.v < b.v end, __le = function(a, b) coroutine.yield("le") return a.v <= b.v end}
+local A, B = setmetatable({v = 1}, mt), setmetatable({v = 2}, mt)
+local co = coroutine.wrap(function() if A <= B then print("less") end if not (B <= A) then print("not less") end for i = 1, 3 do coroutine.yield(i) end return "end" end) for i = 1, 6 do print(co()) end
+print(A < B, B < A, pcall(function() return {} < {} end)) print(pcall(function() return 1 < "2" end)) print(pcall(function() return "a" <= 1 end)) print("a" < "b", "b" <= "a")
+print(pcall(function() local a = 1
+  local b = nil
+  return a + b end))
+print(select(2, xpcall(function() local t = {} ; for i = 1, 2 do if i > 1 then t.x.y = 1 end end end, function(m) return m .. debug.traceback("", 1):match(":%d+:") end)))
+local function deep(n) if n <= 0 then return 0 end return 1 + deep(n - 1) end print(deep(150)) local function tail(n, s) if n < 1 then return s end return tail(n - 1, s + n) end print(tail(30000, 0))
+local big = {} for i = 1, 300 do big[i] = "x" .. i end print(#{table.unpack(big)}, (load("local t = {" .. table.concat(big, "=1,") .. "=1} local n = 0 for _ in pairs(t) do n = n + 1 end return n")()))
