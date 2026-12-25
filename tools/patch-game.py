@@ -1982,3 +1982,14 @@ edit("src/pc/network/packets/packet.h",
 edit("src/pc/network/network.c",
      ("        network_mod_list_update();\n", "        network_mod_list_update();\n        network_lua_sync_table_update();\n"))
 edit("src/pc/lua/smlua_cobject.c", ("int smlua_touched(void) { // for the log\n", '#include "lua_census.h"\n\nint smlua_touched(void) { // for the log\n'))
+
+# Our own notices are as tall as their text, whatever the language
+edit("src/pc/djui/djui_popup.c",
+     ("    popup->text = text;\n", """    popup->text = text;
+    if (!lines) {
+        text->base.comp.width = 400 - 8;
+        height = djui_text_count_lines(text, 10) * 32 + 32;
+        djui_base_set_location(base, 8, -height);
+        djui_base_set_size(base, 400, height);
+    }
+"""))

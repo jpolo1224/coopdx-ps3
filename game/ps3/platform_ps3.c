@@ -385,7 +385,7 @@ static void host_update(void) {
     sHost.now = false;
 }
 
-static void window_main_loop(void (*frame)(void)) { kb_update(); frame(); rescue_memory(); host_update(); log_memory(); tex_packs_update(); add_files_update(); if (sNotice && gDjuiRoot) { djui_popup_create(sNotice, 2); sNotice = NULL; } if (rsx_video_quit_requested()) game_exit(); }
+static void window_main_loop(void (*frame)(void)) { kb_update(); frame(); rescue_memory(); host_update(); log_memory(); tex_packs_update(); add_files_update(); if (sNotice && gDjuiRoot) { djui_popup_create(sNotice, 0); sNotice = NULL; } if (rsx_video_quit_requested()) game_exit(); }
 static void window_dimensions(uint32_t *w, uint32_t *h) { *w = gRsxWidth; *h = gRsxHeight; }
 static void window_events(void) {}
 static bool window_start_frame(void) { return true; }
