@@ -1683,6 +1683,161 @@ edit("data/dynos_bin_actor.cpp",
 edit("src/pc/lua/smlua.c",
      ("        struct Mod* mod = gActiveMods.entries[i];\n        LOG_INFO(\"    %s\", mod->relativePath);\n", "        extern bool ps3_out_of_memory(void);\n        if (ps3_out_of_memory()) { break; }\n        struct Mod* mod = gActiveMods.entries[i];\n        LOG_INFO(\"    %s\", mod->relativePath);\n"))
 
+# Joining a lobby with many files: the host sends a packet for each of them and gives up on one after 15 tries,
+# which is 22 seconds. They were only looked at in order, so with a few of them lost over and over the list
+# was not through by then, and the dots went on for ever. Now each one counts whenever it comes, and what is
+# still missing after a while is asked for again.
+edit("src/pc/network/packets/packet_mod_list.c",
+     ('#include "pc/mods/mod_cache.h"\n', '#include "pc/mods/mod_cache.h"\n#include "pc/utils/misc.h"\n'),
+     ("void network_send_mod_list_request(void) {\n", """// What has come of the host's list
+struct WaitingPacket { struct WaitingPacket* next; struct Packet p; };
+static struct WaitingPacket* sWaitingPackets = NULL; // came before what they belong to
+static bool sListWanted = false;
+static bool sListBegun = false;
+static u16 sListAsked = 0;
+static f32 sListLastNew = 0;
+
+void network_mod_list_stop(void) {
+    while (sWaitingPackets) {
+        struct WaitingPacket* next = sWaitingPackets->next;
+        free(sWaitingPackets);
+        sWaitingPackets = next;
+    }
+    sListWanted = false;
+    sListBegun = false;
+}
+
+static void mod_list_ask(void) {
+    struct Packet p = { 0 };
+    packet_init(&p, PACKET_MOD_LIST_REQUEST, true, PLMT_NONE);
+    char version[MAX_VERSION_LENGTH] = { 0 };
+    snprintf(version, MAX_VERSION_LENGTH, "%s", get_version());
+    packet_write(&p, &version, sizeof(u8) * MAX_VERSION_LENGTH);
+    network_send_to(PACKET_DESTINATION_SERVER, &p);
+}
+
+static void mod_list_count(u32* have, u32* all) {
+    *have = 0;
+    *all = gRemoteMods.entryCount;
+    for (u16 i = 0; i < gRemoteMods.entryCount; i++) {
+        struct Mod* mod = gRemoteMods.entries ? gRemoteMods.entries[i] : NULL;
+        if (!mod) { continue; }
+        (*have)++;
+        *all += mod->fileCount;
+        for (u16 j = 0; j < mod->fileCount; j++) { *have += mod->files[j].relativePath && mod->files[j].relativePath[0]; }
+    }
+}
+
+enum { MOD_LIST_OLD, MOD_LIST_NEW, MOD_LIST_EARLY };
+static int mod_list_take(struct Packet* p) {
+    u8 type = p->buffer[0];
+    if (type == PACKET_MOD_LIST_DONE) { return MOD_LIST_OLD; } // told by counting
+    if (type == PACKET_MOD_LIST) {
+        if (sListBegun) { return MOD_LIST_OLD; }
+        sListBegun = true;
+        packet_process(p);
+        return MOD_LIST_NEW;
+    }
+    if (!sListBegun) { return MOD_LIST_EARLY; }
+    u16 cursor = p->cursor, modIndex = 0, fileIndex = 0;
+    packet_read(p, &modIndex, sizeof(u16));
+    if (type == PACKET_MOD_LIST_FILE) { packet_read(p, &fileIndex, sizeof(u16)); }
+    p->cursor = cursor;
+    if (!gRemoteMods.entries || modIndex >= gRemoteMods.entryCount) { return MOD_LIST_OLD; }
+    struct Mod* mod = gRemoteMods.entries[modIndex];
+    if (type == PACKET_MOD_LIST_ENTRY) {
+        if (mod) { return MOD_LIST_OLD; }
+    } else {
+        if (!mod) { return MOD_LIST_EARLY; }
+        if (fileIndex >= mod->fileCount || (mod->files[fileIndex].relativePath && mod->files[fileIndex].relativePath[0])) { return MOD_LIST_OLD; }
+    }
+    packet_process(p);
+    return MOD_LIST_NEW;
+}
+
+// Whether this packet was one of the list. They do not have to go through packet_ordered.c.
+bool network_mod_list_arrived(struct Packet* p) {
+    u8 type = p->buffer[0];
+    if (type != PACKET_MOD_LIST && type != PACKET_MOD_LIST_ENTRY && type != PACKET_MOD_LIST_FILE && type != PACKET_MOD_LIST_DONE) { return false; }
+    if (gNetworkType != NT_CLIENT || !sListWanted) { return true; }
+    int is = mod_list_take(p);
+    if (is == MOD_LIST_EARLY) {
+        for (struct WaitingPacket* w = sWaitingPackets; w; w = w->next) {
+            if (w->p.dataLength == p->dataLength && w->p.buffer[0] == type && !memcmp(&w->p.buffer[p->cursor], &p->buffer[p->cursor], 4)) { return true; }
+        }
+        struct WaitingPacket* w = malloc(sizeof(struct WaitingPacket));
+        if (!w) { return true; }
+        w->p = *p;
+        w->next = sWaitingPackets;
+        sWaitingPackets = w;
+        sListLastNew = clock_elapsed();
+        return true;
+    }
+    if (is == MOD_LIST_OLD) { return true; }
+    sListLastNew = clock_elapsed();
+    if (type != PACKET_MOD_LIST_FILE) {
+        for (bool again = true; again && gNetworkType == NT_CLIENT && sListWanted; ) {
+            again = false;
+            for (struct WaitingPacket** at = &sWaitingPackets; *at; ) {
+                struct WaitingPacket* w = *at;
+                w->p.addr = p->addr;
+                is = mod_list_take(&w->p);
+                if (!sListWanted) { return true; } // it was the end of it, and all of them are gone
+                if (is == MOD_LIST_EARLY) { at = &w->next; continue; }
+                again = again || (is == MOD_LIST_NEW && w->p.buffer[0] == PACKET_MOD_LIST_ENTRY);
+                *at = w->next;
+                free(w);
+            }
+        }
+    }
+    if (gNetworkType != NT_CLIENT || !sListWanted) { return true; }
+    u32 have, all;
+    mod_list_count(&have, &all);
+    if (have < all) { return true; }
+    printf("mod list: all %u, asked %u times\\n", all, sListAsked);
+    network_mod_list_stop();
+    network_receive_mod_list_done(p);
+    return true;
+}
+
+// Once the host has given up, or nothing at all has come back, ask again
+void network_mod_list_update(void) {
+    if (gNetworkType != NT_CLIENT || !sListWanted || sListAsked >= 20) { return; }
+    f32 now = clock_elapsed();
+    if (now - sListLastNew < (sListBegun || sWaitingPackets ? 6 : 25)) { return; }
+    u32 have, all;
+    mod_list_count(&have, &all);
+    printf("mod list: %u of %u, asking again\\n", have, all);
+    sListAsked++;
+    sListLastNew = now;
+    mod_list_ask();
+}
+
+void network_send_mod_list_request(void) {
+"""),
+     ("""    struct Packet p = { 0 };
+    packet_init(&p, PACKET_MOD_LIST_REQUEST, true, PLMT_NONE);
+    char version[MAX_VERSION_LENGTH] = { 0 };
+    snprintf(version, MAX_VERSION_LENGTH, "%s", get_version());
+    packet_write(&p, &version, sizeof(u8) * MAX_VERSION_LENGTH);
+
+    network_send_to(PACKET_DESTINATION_SERVER, &p);
+    LOG_INFO("sending mod list request");
+""", """    network_mod_list_stop();
+    sListWanted = true;
+    sListAsked = 1;
+    sListLastNew = clock_elapsed();
+    mod_list_ask();
+    LOG_INFO("sending mod list request");
+"""))
+edit("src/pc/network/packets/packet.h",
+     ("void network_start_download_requests(void);\n", "void network_start_download_requests(void);\nbool network_mod_list_arrived(struct Packet* p);\nvoid network_mod_list_update(void);\nvoid network_mod_list_stop(void);\n"))
+edit("src/pc/network/packets/packet.c",
+     ("        } else if (p->orderedGroupId != 0) {\n", "        } else if (network_mod_list_arrived(p)) {\n            // looked at already\n        } else if (p->orderedGroupId != 0) {\n"))
+edit("src/pc/network/network.c",
+     ("        network_update_reliable();\n        packet_ordered_update();\n", "        network_update_reliable();\n        packet_ordered_update();\n        network_mod_list_update();\n"),
+     ("    mods_clear(&gRemoteMods);\n", "    mods_clear(&gRemoteMods);\n    network_mod_list_stop();\n"))
+
 # The texts of the port's own menus, in every language
 import re
 texts, lang = {}, None
