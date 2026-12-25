@@ -1607,7 +1607,13 @@ void packet_compress(struct Packet* p, u8** compBuffer, u32* compSize) {
 # models that stay for as long as the scripts do, so there is nothing to mark as gone.
 edit("src/pc/lua/smlua_cobject.h",
      ("extern int gSmLuaCObjects;\n", """// The object at this place. A point has none, so it is put together in room.
-static inline const CObject *smlua_cobject_at(lua_State *L, int index, CObject *room) {
+const CObject *smlua_cobject_at(lua_State *L, int index, CObject *room);
+
+extern int gSmLuaCObjects;
+"""))
+edit("src/pc/lua/smlua_cobject.c",
+     ("static int smlua__get_field(lua_State* L) {\n    LUA_STACK_CHECK_BEGIN_NUM(L, 1);\n\n    const CObject *cobj = lua_touserdata(L, 1);\n",
+      """const CObject *smlua_cobject_at(lua_State *L, int index, CObject *room) {
     if (lua_type(L, index) != LUA_TLIGHTUSERDATA) { return (const CObject *) lua_touserdata(L, index); }
     room->pointer = lua_touserdata(L, index);
     room->lot = LOT_VTX;
@@ -1616,11 +1622,12 @@ static inline const CObject *smlua_cobject_at(lua_State *L, int index, CObject *
     return room;
 }
 
-extern int gSmLuaCObjects;
-"""))
-edit("src/pc/lua/smlua_cobject.c",
-     ("static int smlua__get_field(lua_State* L) {\n    LUA_STACK_CHECK_BEGIN_NUM(L, 1);\n\n    const CObject *cobj = lua_touserdata(L, 1);\n",
-      "static int smlua__get_field(lua_State* L) {\n    LUA_STACK_CHECK_BEGIN_NUM(L, 1);\n\n    CObject room;\n    const CObject *cobj = smlua_cobject_at(L, 1, &room);\n"),
+static int smlua__get_field(lua_State* L) {
+    LUA_STACK_CHECK_BEGIN_NUM(L, 1);
+
+    CObject room;
+    const CObject *cobj = smlua_cobject_at(L, 1, &room);
+"""),
      ("static int smlua__set_field(lua_State* L) {\n    LUA_STACK_CHECK_BEGIN(L);\n\n    const CObject *cobj = lua_touserdata(L, 1);\n",
       "static int smlua__set_field(lua_State* L) {\n    LUA_STACK_CHECK_BEGIN(L);\n\n    CObject room;\n    const CObject *cobj = smlua_cobject_at(L, 1, &room);\n"),
      ("    const CObject *cobj = lua_touserdata(L, -1);\n    lua_pop(L, 1);\n", "    CObject room;\n    const CObject *cobj = smlua_cobject_at(L, -1, &room);\n    lua_pop(L, 1);\n"),
