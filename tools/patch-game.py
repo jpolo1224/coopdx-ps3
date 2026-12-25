@@ -461,6 +461,15 @@ for old, new, n in [
     ("(*(type *) (CMD_PROCESS_OFFSET(offset) + (u8 *) sCurrentCmd))", "CMD_FIELD(type, CMD_PROCESS_OFFSET(offset) + (u8 *) sCurrentCmd)", 1),
     ("sCurrentCmd->size", "CMD_FIELD(u8, &sCurrentCmd->size)", 2),
     ("sCurrentCmd->type", "CMD_FIELD(u8, &sCurrentCmd->type)", 6),
+    # Objects that a mod's level places with a behavior of the mod: each value is read as a whole word from where it
+    # starts, which on a PC has it in the low end. Without this they are asked for in other stars and places, or never.
+    ("    *param = CMD_GET(uintptr_t, offset);\n", """#if IS_64_BIT && IS_BIG_ENDIAN
+    uintptr_t at = (uintptr_t) sCurrentCmd + CMD_PROCESS_OFFSET(offset);
+    *param = *(uintptr_t *) (at & ~(uintptr_t) 7) >> (8 * (at & 7));
+#else
+    *param = CMD_GET(uintptr_t, offset);
+#endif
+""", 1),
     ('#include "level_script.h"\n', '#include "level_script.h"\n#include "platform_info.h"\n', 1)]:
     assert s.count(old) == n, (old, s.count(old))
     s = s.replace(old, new)
