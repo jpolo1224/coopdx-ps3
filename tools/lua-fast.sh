@@ -37,6 +37,60 @@ edit("lvm.c",
         else if (ttislightuserdata(ra) && lua_point_set(L, ra, rb, rc)) { vmbreak; }
         settableProtected(L, ra, rb, rc);
 """))
+# The loop that runs the scripts. Before each instruction it looked for a debugger, which the game never sets, and
+# whether the number of the instruction is one there is; and it read its place from memory, which the PS3 has
+# only just written there. The place is still written for each, for the errors and calls that need it.
+import re
+s = open(sys.argv[1] + "/lvm.c").read()
+def swap(old, new, count=1):
+    global s
+    assert s.count(old) == count, ("lvm.c", s.count(old), old)
+    s = s.replace(old, new)
+a = s.index("/* execute a jump instruction */"); b = s.index("#define Protect(x)")
+c = s.index("void luaV_execute (lua_State *L) {")
+place = re.compile(r"(?<![a-z(])ci->u\.l\.savedpc")
+jumps, n = place.subn("pc", s[a:b]); assert n == 2, n
+body, n = place.subn("pc", s[c:]); assert n >= 10, n
+s = s[:a] + jumps + s[b:c] + body
+swap("""  i = *(ci->u.l.savedpc++); \\
+  if (L->hookmask & (LUA_MASKLINE | LUA_MASKCOUNT)) \\
+    Protect(luaG_traceexec(L)); \\
+""", """  i = *pc++; \\
+  ci->u.l.savedpc = pc; \\
+""")
+swap("  StkId base;\n  ci->callstatus |= CIST_FRESH;", "  StkId base;\n  const Instruction *pc;\n  ci->callstatus |= CIST_FRESH;")
+swap("  base = ci->u.l.base;  /* local copy of function's base */\n", "  base = ci->u.l.base;  /* local copy of function's base */\n  pc = ci->u.l.savedpc;\n")
+swap("""      vmcase(OP_EXTRAARG) {
+        lua_assert(0);
+        vmbreak;
+      }
+""", """      vmcase(OP_EXTRAARG) {
+        lua_assert(0);
+        vmbreak;
+      }
+      default: __builtin_unreachable();
+""")
+# a < b and a <= b of numbers: no call. A whole number up to 2^53 is the same as an ordinary one.
+swap("void luaV_execute (lua_State *L) {", """#define near0(o)  (l_castS2U(ivalue(o)) + ((lua_Unsigned)1 << 53) <= ((lua_Unsigned)1 << 54))
+#define compare(op, other) { \\
+  TValue *rb = RKB(i), *rc = RKC(i); int res; \\
+  if (ttisfloat(rb) && ttisfloat(rc)) res = fltvalue(rb) op fltvalue(rc); \\
+  else if (ttisinteger(rb) && ttisinteger(rc)) res = ivalue(rb) op ivalue(rc); \\
+  else if (ttisfloat(rb) && ttisinteger(rc) && near0(rc)) res = fltvalue(rb) op (lua_Number)ivalue(rc); \\
+  else if (ttisinteger(rb) && ttisfloat(rc) && near0(rb)) res = (lua_Number)ivalue(rb) op fltvalue(rc); \\
+  else Protect(res = other(L, rb, rc)); \\
+  if (res != GETARG_A(i)) pc++; else donextjump(ci); }
+
+void luaV_execute (lua_State *L) {""")
+for op, f in (("<", "luaV_lessthan"), ("<=", "luaV_lessequal")):
+    swap("""        Protect(
+          if (%s(L, RKB(i), RKC(i)) != GETARG_A(i))
+            pc++;
+          else
+            donextjump(ci);
+        )
+""" % f, "        compare(%s, %s)\n" % (op, f))
+open(sys.argv[1] + "/lvm.c", "w").write(s)
 # min and max of two whole numbers; floor and ceil of ordinary numbers
 s = open(sys.argv[1] + "/lmathlib.c").read()
 s = s.replace('#include "lualib.h"\n', '#include "lualib.h"\n#include "lobject.h"\n#include "lstate.h"\n', 1)
