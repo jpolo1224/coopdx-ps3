@@ -1981,3 +1981,4 @@ edit("src/pc/network/packets/packet.h",
      ("void network_send_lua_sync_table_request(void);\n", "void network_send_lua_sync_table_request(void);\nvoid network_lua_sync_table_update(void);\n"))
 edit("src/pc/network/network.c",
      ("        network_mod_list_update();\n", "        network_mod_list_update();\n        network_lua_sync_table_update();\n"))
+edit("src/pc/lua/smlua_cobject.c", ("int smlua_touched(void) { // for the log\n", '#include "lua_census.h"\n\nint smlua_touched(void) { // for the log\n'))
