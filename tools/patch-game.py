@@ -1993,3 +1993,36 @@ edit("src/pc/djui/djui_popup.c",
         djui_base_set_size(base, 400, height);
     }
 """))
+
+# Joining: say what is happening and how far it is, not just dots
+edit("src/pc/network/packets/packet_mod_list.c",
+     ("// Once the host has given up, or nothing at all has come back, ask again\n", """// For the joining screen: false before anything has come and once the list is through
+bool network_mod_list_progress(u32* have, u32* all, bool* again) {
+    if (!sListWanted || !sListBegun) { return false; }
+    mod_list_count(have, all);
+    *again = sListAsked > 1;
+    return *all > 0;
+}
+
+// Once the host has given up, or nothing at all has come back, ask again
+"""))
+edit("src/pc/djui/djui_panel_join_message.c",
+     ('#include "pc/configfile.h"\n', '#include "pc/configfile.h"\n#include "pc/mods/mods.h"\n'),
+     ('        char tmp[DOWNLOAD_ESTIMATE_LENGTH + 4] = "";\n        switch (base->tag / DJUI_JOIN_MESSAGE_ELAPSE) {\n', """        extern bool network_mod_list_progress(u32* have, u32* all, bool* again);
+        char tmp[320] = "", what[256] = "";
+        u32 have = 0, all = 0;
+        bool again = false;
+        if (gDownloadEstimate[0] && gDownloadEstimate[0] != ' ') {
+            snprintf(what, sizeof(what), "%s\\n%s", DLANG(PS3, DOWNLOADING), gDownloadEstimate);
+        } else if (network_mod_list_progress(&have, &all, &again)) {
+            snprintf(what, sizeof(what), DLANG(PS3, MOD_LIST), have, all);
+            if (again) { snprintf(what + strlen(what), sizeof(what) - strlen(what), "\\n%s", DLANG(PS3, MOD_LIST_AGAIN)); }
+            gDownloadProgress = (float) have / all;
+        } else {
+            snprintf(what, sizeof(what), "%s", gRemoteMods.entryCount ? DLANG(PS3, DOWNLOADING) : DLANG(PS3, CONNECTING));
+        }
+        switch (base->tag / DJUI_JOIN_MESSAGE_ELAPSE) {
+"""),
+     ('snprintf(tmp, DOWNLOAD_ESTIMATE_LENGTH + 4, "%s\\n...", gDownloadEstimate)', 'snprintf(tmp, sizeof(tmp), "%s\\n...", what)'),
+     ('snprintf(tmp, DOWNLOAD_ESTIMATE_LENGTH + 4, "%s\\n.",   gDownloadEstimate)', 'snprintf(tmp, sizeof(tmp), "%s\\n.", what)'),
+     ('snprintf(tmp, DOWNLOAD_ESTIMATE_LENGTH + 4, "%s\\n..",  gDownloadEstimate)', 'snprintf(tmp, sizeof(tmp), "%s\\n..", what)'))
