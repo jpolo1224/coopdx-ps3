@@ -10,23 +10,10 @@ uint32_t gSlow[SLOW_COUNT], gSlowTextures, gSlowReads;
 void ps3_log(const char *format, ...);
 int smlua_memory(bool clear);
 
-#ifdef PACE_TEST
-extern int gPaceOff;
-static void pace_test(void) { // work that differs from picture to picture, as a full lobby has; the keeping pace on and off in turn
-    static uint32_t n, r = 1;
-    gPaceOff = n++ / (STEP * 4) & 1;
-    r = r * 1103515245 + 12345;
-    const uint32_t from = slow_now(), burn = (6 + (r >> 16) % 9) * (TICKS / 1000);
-    while (slow_now() - from < burn) {}
-}
-#endif
 
 // Called once for each step of the game, thirty a second
 void slow_picture(void) {
     static uint32_t last, begun, steps, late, worst, quiet;
-#ifdef PACE_TEST
-    pace_test();
-#endif
     const uint32_t now = slow_now();
     if (!last) { last = begun = now; return; }
     const uint32_t took = now - last;
@@ -44,9 +31,6 @@ void slow_picture(void) {
     if (quiet) quiet--;
     if (late > STEP / 10 && !quiet) { ps3_log("slow: %s", line); quiet = 5; }
     else printf("speed: %s", line);
-#ifdef PACE_TEST
-    printf("speed: in step with the screen %s\n", gPaceOff ? "off" : "on");
-#endif
     memset(gSlow, 0, sizeof(gSlow));
     gSlowTextures = gSlowReads = steps = late = worst = 0;
     begun = last = slow_now();

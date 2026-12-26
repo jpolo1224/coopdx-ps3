@@ -217,9 +217,6 @@ bool rsx_video_init(void) {
 #define TICKS 79800000.0
 static volatile uint32_t sRefreshAt, sRefreshes, sRefreshTicks, sShownAt;
 volatile uint32_t gShown[4]; // pictures that stayed for one refresh, two, three, more: for the log
-#ifdef PACE_TEST
-int gPaceOff;
-#endif
 static int sHold;            // refreshes that each picture stays, 0: as it comes
 
 static void on_refresh(const u32 head) {
@@ -235,25 +232,12 @@ static void on_refresh(const u32 head) {
 static void on_shown(const u32 head) {
     (void) head;
     const uint32_t now = slow_now(), one = sRefreshTicks;
-#ifdef PACE_TEST
-    // The emulator shows a picture as soon as it is told to; a screen does at its next refresh. Counted as on a screen
-    static uint32_t shown;
-    const uint32_t at = sRefreshes + 1, stayed = at - shown;
-    shown = at;
-    gShown[stayed < 1 ? 0 : stayed > 4 ? 3 : stayed - 1]++;
-    sShownAt = sRefreshAt + one;
-    (void) now;
-#else
     if (sShownAt && one) { uint32_t n = (now - sShownAt + one / 2) / one; gShown[n < 1 ? 0 : n > 4 ? 3 : n - 1]++; }
     sShownAt = now;
-#endif
 }
 
 double rsx_video_keep_step(double start, double now, double step, int pictures) {
     sHold = 0;
-#ifdef PACE_TEST
-    if (gPaceOff) return start;
-#endif
     const uint32_t ticks = sRefreshTicks;
     if (pictures != 1 || sRefreshes < 120 || !ticks) return start;
     const double one = ticks / TICKS;
