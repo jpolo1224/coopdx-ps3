@@ -37,6 +37,7 @@ static uint32_t sBack, sLabel = 1, sFrameLabel[BUFFERS];
 static bool sFlipPending, sQuit;
 static uint32_t *sSegment[SEGMENTS], sSegmentOffset[SEGMENTS], sSegmentLabel[SEGMENTS];
 static int sCurrentSegment = SEGMENTS - 1;
+static void on_refresh(const u32 head), on_shown(const u32 head);
 
 void (*gRsxSystemEvent)(u64 status);
 
