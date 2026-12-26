@@ -235,8 +235,18 @@ static void on_refresh(const u32 head) {
 static void on_shown(const u32 head) {
     (void) head;
     const uint32_t now = slow_now(), one = sRefreshTicks;
+#ifdef PACE_TEST
+    // The emulator shows a picture as soon as it is told to; a screen does at its next refresh. Counted as on a screen
+    static uint32_t shown;
+    const uint32_t at = sRefreshes + 1, stayed = at - shown;
+    shown = at;
+    gShown[stayed < 1 ? 0 : stayed > 4 ? 3 : stayed - 1]++;
+    sShownAt = sRefreshAt + one;
+    (void) now;
+#else
     if (sShownAt && one) { uint32_t n = (now - sShownAt + one / 2) / one; gShown[n < 1 ? 0 : n > 4 ? 3 : n - 1]++; }
     sShownAt = now;
+#endif
 }
 
 double rsx_video_keep_step(double start, double now, double step, int pictures) {
@@ -261,8 +271,8 @@ double rsx_video_keep_step(double start, double now, double step, int pictures) 
 static void hold_picture(void) {
     const uint32_t ticks = sRefreshTicks;
     if (!sHold || !ticks) return;
-    const uint32_t until = ticks * (sHold - 1) + ticks / 8;
-    for (int i = 0; slow_now() - sShownAt < until && i < 400; i++) usleep(100);
+    const int32_t until = ticks * (sHold - 1) + ticks / 8;
+    for (int i = 0; (int32_t) (slow_now() - sShownAt) < until && i < 400; i++) usleep(100);
 }
 
 void rsx_video_begin_frame(void) {
