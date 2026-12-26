@@ -12,3 +12,5 @@ one plain & a=$!; one fast & b=$!; wait $a; wait $b
 for v in plain fast; do ( $CC -O2 -w -DLUA_COMPAT_5_2 -I"$O/$v" -I"$R/game/ps3" "$R/test/lua_points_test.c" $(ls "$O/$v"/*.c | grep -vE '/(lua|luac)\.c$') -lm -o "$O/points-$v"
   $RUN "$O/points-$v" > "$O/points-$v.txt" ) & done; wait
 [ "$(wc -l < "$O/points-plain.txt")" -gt 300 ]; for v in plain fast; do grep -v ^time "$O/points-$v.txt" > "$O/points-$v.same"; done; cmp "$O/points-plain.same" "$O/points-fast.same" || { diff "$O/points-plain.same" "$O/points-fast.same" | head -20; exit 1; }; echo "points: the same"; grep -h ^time "$O"/points-{plain,fast}.txt
+# the test's script, compiled: for a run with the bytes the other way round, by run-lua-compiled.sh
+$CC -O2 -w -DLUA_COMPAT_5_2 -I"$O/plain" "$O/plain/luac.c" $(ls "$O/plain"/*.c | grep -vE '/(lua|luac)\.c$') -lm -o "$O/luac"; $RUN "$O/luac" -o "$O/same.luac" "$R/test/lua_same.lua"

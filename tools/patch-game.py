@@ -2092,3 +2092,9 @@ edit("src/pc/lua/smlua_utils.c",
 # Why CoopNet took the player out of a lobby, for the log
 edit("src/pc/network/coopnet/coopnet.c",
      ("static void coopnet_on_error(enum MPacketErrorNumber error, uint64_t tag) {\n", "static void coopnet_on_error(enum MPacketErrorNumber error, uint64_t tag) {\n    printf(\"coopnet: error %d, about player %d\\n\", (int) error, error == MERR_PEER_FAILED ? (int) coopnet_user_id_to_local_index(tag) : -1);\n"))
+
+# Mods with scripts compiled on a PC: the bytes of their numbers are the other way round, tools/lua-fast.sh turns them.
+# Such a mod brings each script for 32 and for 64 bits, the check of the pointer's size below these still takes one.
+edit("src/pc/lua/smlua.c",
+     ("        if (bom11 != LUA_BOM_11) {\n", "        if (bom11 != LUA_BOM_11 && __builtin_bswap64(bom11) != LUA_BOM_11) {\n"),
+     ("        if (bom19 != LUA_BOM_19) {\n", "        if (bom19 != LUA_BOM_19 && __builtin_bswap64(bom19) != LUA_BOM_19) {\n"))
