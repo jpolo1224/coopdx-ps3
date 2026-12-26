@@ -21,15 +21,16 @@
 #define SEGMENT_START  (1024 * 1024)
 #define READBACK_START (4 * 1024 * 1024)
 #define COMMAND_ROOM   4096 // words always left for whatever comes between two rsx_video_make_room calls
-#define BUFFERS 2
+#define BUFFERS 2 // for corners
+#define SCREENS 3 // one is shown, one waits to be, one is drawn: with two, the chip stands still until the next refresh
 #define LABEL 255
 
 gcmContextData *gRsx;
 uint32_t gRsxWidth, gRsxHeight;
 static uint32_t sPitch; // from one row of the picture to the next
 
-static uint32_t *sColor[BUFFERS], *sReadBack;
-static uint32_t sColorOffset[BUFFERS], sDepthOffset, sReadBackOffset;
+static uint32_t *sColor[SCREENS], *sReadBack, sScreen;
+static uint32_t sColorOffset[SCREENS], sDepthOffset, sReadBackOffset;
 static uint8_t *sVertex[BUFFERS];
 static uint32_t sVertexOffset[BUFFERS], sVertexUsed;
 static uint32_t *sPoints[BUFFERS], sPointOffset[BUFFERS], sPointsUsed, sPointsGeneration = 1;
@@ -174,19 +175,22 @@ bool rsx_video_init(void) {
     gcmSetVBlankHandler(on_refresh);
     gcmSetFlipHandler(on_shown);
 
-    bool tiles[BUFFERS + 1] = { false };
+    bool tiles[SCREENS + 1] = { false };
     rsx_video_finish();
-    for (int i = 0; i < BUFFERS; i++) {
+    for (int i = 0; i < SCREENS; i++) {
         sColor[i] = alloc_picture(i, false, &tiles[i]);
-        sVertex[i] = rsxMemalign(128, RSX_VERTEX_BYTES);
-        sPoints[i] = rsxMemalign(128, RSX_MAX_POINTS * RSX_POINT_WORDS * 4);
-        if (!sColor[i] || !sVertex[i] || !sPoints[i]) return false;
-        rsxAddressToOffset(sPoints[i], &sPointOffset[i]);
+        if (!sColor[i]) return false;
         rsxAddressToOffset(sColor[i], &sColorOffset[i]);
-        rsxAddressToOffset(sVertex[i], &sVertexOffset[i]);
         gcmSetDisplayBuffer(i, sColorOffset[i], sPitch, gRsxWidth, gRsxHeight);
     }
-    void *depth = alloc_picture(BUFFERS, true, &tiles[BUFFERS]);
+    for (int i = 0; i < BUFFERS; i++) {
+        sVertex[i] = rsxMemalign(128, RSX_VERTEX_BYTES);
+        sPoints[i] = rsxMemalign(128, RSX_MAX_POINTS * RSX_POINT_WORDS * 4);
+        if (!sVertex[i] || !sPoints[i]) return false;
+        rsxAddressToOffset(sPoints[i], &sPointOffset[i]);
+        rsxAddressToOffset(sVertex[i], &sVertexOffset[i]);
+    }
+    void *depth = alloc_picture(SCREENS, true, &tiles[SCREENS]);
     if (!depth) return false;
     rsxAddressToOffset(depth, &sDepthOffset);
 
@@ -200,8 +204,8 @@ bool rsx_video_init(void) {
     geo_jobs_init();
     sysUtilRegisterCallback(0, on_system_event, NULL);
     gcmResetFlipStatus();
-    set_target(sBack);
-    printf("rsx: %ux%u, tiles %d%d%d\n", gRsxWidth, gRsxHeight, tiles[0], tiles[1], tiles[2]);
+    set_target(sScreen);
+    printf("rsx: %ux%u, tiles %d%d%d%d\n", gRsxWidth, gRsxHeight, tiles[0], tiles[1], tiles[2], tiles[3]);
     return true;
 }
 
@@ -213,6 +217,9 @@ bool rsx_video_init(void) {
 #define TICKS 79800000.0
 static volatile uint32_t sRefreshAt, sRefreshes, sRefreshTicks, sShownAt;
 volatile uint32_t gShown[4]; // pictures that stayed for one refresh, two, three, more: for the log
+#ifdef PACE_TEST
+int gPaceOff;
+#endif
 static int sHold;            // refreshes that each picture stays, 0: as it comes
 
 static void on_refresh(const u32 head) {
@@ -235,7 +242,6 @@ static void on_shown(const u32 head) {
 double rsx_video_keep_step(double start, double now, double step, int pictures) {
     sHold = 0;
 #ifdef PACE_TEST
-    extern int gPaceOff;
     if (gPaceOff) return start;
 #endif
     const uint32_t ticks = sRefreshTicks;
@@ -266,7 +272,7 @@ void rsx_video_begin_frame(void) {
     sPointsUsed = 0;
     sPointsGeneration++;
     rsx_video_make_room();
-    set_target(sBack);
+    set_target(sScreen);
 }
 
 void rsx_video_end_frame(void) {
@@ -277,11 +283,11 @@ void rsx_video_end_frame(void) {
     sFrameLabel[sBack] = put_label();
     flush();
     SLOW(SLOW_PAUSE, hold_picture());
-    gcmSetFlip(gRsx, sBack);
+    gcmSetFlip(gRsx, sScreen);
     flush();
-    gcmSetWaitFlip(gRsx);
     sFlipPending = true;
     sBack ^= 1;
+    sScreen = (sScreen + 1) % SCREENS; // no longer shown: the picture before this one has been waited for above
     sysUtilCheckCallback();
 }
 
@@ -318,7 +324,7 @@ uint32_t rsx_points_write(const void *vertices, uint32_t count, uint32_t number)
 const uint32_t *rsx_video_read_back(void) {
     if (!sReadBack) return NULL;
     rsxSetTransferImage(gRsx, GCM_TRANSFER_LOCAL_TO_MAIN, sReadBackOffset, gRsxWidth * 4, 0, 0,
-                        sColorOffset[sBack], sPitch, 0, 0, gRsxWidth, gRsxHeight, 4);
+                        sColorOffset[sScreen], sPitch, 0, 0, gRsxWidth, gRsxHeight, 4);
     rsx_video_finish();
     return sReadBack;
 }

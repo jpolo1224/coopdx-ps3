@@ -260,6 +260,10 @@ static bool judge(FILE *log, int frame) {
     return ok;
 }
 
+// what game/ps3/slow_log.c has in the game
+#include "slow_log.h"
+uint32_t gSlow[SLOW_COUNT], gSlowTextures, gSlowReads;
+
 int main(void) {
     if (!rsx_video_init()) { printf("gfxtest: no video\n"); return 1; }
     columns = gRsxWidth / 2 / CELL;

@@ -11,7 +11,7 @@ void ps3_log(const char *format, ...);
 int smlua_memory(bool clear);
 
 #ifdef PACE_TEST
-int gPaceOff;
+extern int gPaceOff;
 static void pace_test(void) { // work that differs from picture to picture, as a full lobby has; the keeping pace on and off in turn
     static uint32_t n, r = 1;
     gPaceOff = n++ / (STEP * 4) & 1;
