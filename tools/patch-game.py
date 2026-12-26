@@ -2098,3 +2098,18 @@ edit("src/pc/network/coopnet/coopnet.c",
 edit("src/pc/lua/smlua.c",
      ("        if (bom11 != LUA_BOM_11) {\n", "        if (bom11 != LUA_BOM_11 && __builtin_bswap64(bom11) != LUA_BOM_11) {\n"),
      ("        if (bom19 != LUA_BOM_19) {\n", "        if (bom19 != LUA_BOM_19 && __builtin_bswap64(bom19) != LUA_BOM_19) {\n"))
+
+# Where the time goes (game/ps3/slow_log.c)
+edit("src/pc/pc_main.c",
+     ("void produce_interpolation_frames_and_delay(void) {\n", '#include "slow_log.h"\n\nvoid produce_interpolation_frames_and_delay(void) {\n'),
+     ("                precise_delay_f64(delay);\n", "                SLOW(SLOW_PAUSE, precise_delay_f64(delay));\n"),
+     ("    CTX_EXTENT(CTX_NETWORK, network_update);\n", "    slow_picture();\n    SLOW(SLOW_NET, CTX_EXTENT(CTX_NETWORK, network_update));\n"),
+     ("    CTX_EXTENT(CTX_GAME_LOOP, game_loop_one_iteration);\n\n    CTX_EXTENT(CTX_SMLUA, smlua_update);\n", "    SLOW(SLOW_GAME, CTX_EXTENT(CTX_GAME_LOOP, game_loop_one_iteration); CTX_EXTENT(CTX_SMLUA, smlua_update));\n"),
+     ("    CTX_EXTENT(CTX_RENDER, produce_interpolation_frames_and_delay);\n", "    SLOW(SLOW_DRAW, CTX_EXTENT(CTX_RENDER, produce_interpolation_frames_and_delay));\n"))
+edit("src/pc/lua/smlua.c",
+     ("int smlua_pcall(lua_State* L, int nargs, int nresults, UNUSED int errfunc) {\n", '#include "slow_log.h"\n\nint smlua_pcall(lua_State* L, int nargs, int nresults, UNUSED int errfunc) {\n    static int inside = 0;\n    const u32 since = slow_now();\n    inside++;\n'),
+     ("    lua_remove(L, errorHandlerIndex);\n    return rc;\n", "    lua_remove(L, errorHandlerIndex);\n    if (!--inside) { gSlow[SLOW_SCRIPTS] += slow_now() - since; }\n    return rc;\n"))
+edit("data/dynos_mgr_tex.cpp",
+     ("    if (aData->mFile) {\n        FILE *_File = f_open_r(aData->mFile);\n", "    if (aData->mFile) {\n        u32 _Since = slow_now();\n        FILE *_File = f_open_r(aData->mFile);\n"),
+     ("        if (_File) { f_close(_File); }\n        if (!_Ok) { free(_Read); return NULL; }\n", "        if (_File) { f_close(_File); }\n        gSlow[SLOW_READ] += slow_now() - _Since;\n        gSlowReads++;\n        if (!_Ok) { free(_Read); return NULL; }\n"),
+     ('#include "tex_packs.h"\nextern "C" bool gfx_rsx_upload_ps3', '#include "tex_packs.h"\nextern "C" {\n#include "slow_log.h"\n}\nextern "C" bool gfx_rsx_upload_ps3'))

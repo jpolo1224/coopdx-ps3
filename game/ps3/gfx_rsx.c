@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <rsx/nv40.h>
+#include "slow_log.h"
 #include "geo_jobs.h"
 #include "tex_packs.h"
 #include "rsx_video.h"
@@ -342,6 +343,7 @@ static bool drop_oldest(uint32_t bytes) {
 
 // Memory for a texture's new contents, at the cost of older ones when there is no more
 static bool texture_room(struct Texture *t, uint32_t bytes) {
+    gSlowTextures++;
     if (t->data) drop_texture_data(t);
     t->gone = false;
     t->used = sFrame;

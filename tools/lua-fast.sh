@@ -167,4 +167,15 @@ static void LoadValues (LoadState *S, void *b, size_t n, size_t size) {
     if (order != LUAC_INT) error(S, "endianness mismatch in");
   }"""),
  ("  checkHeader(&S);", "  S.turned = 0;\n  checkHeader(&S);"))
+# How long clearing up takes, for the log (game/ps3/slow_log.c)
+edit("lgc.c",
+ ("void luaC_step (lua_State *L) {\n", """#ifdef __powerpc__
+#include "slow_log.h"
+static void clear_step (lua_State *L);
+void luaC_step (lua_State *L) { SLOW(SLOW_CLEAR, clear_step(L)); }
+static void clear_step (lua_State *L) {
+#else
+void luaC_step (lua_State *L) {
+#endif
+"""))
 P

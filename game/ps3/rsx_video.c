@@ -6,6 +6,7 @@
 #include <sysutil/video.h>
 #include <sysutil/sysutil.h>
 #include "geo_jobs.h"
+#include "slow_log.h"
 #include "rsx_video.h"
 
 // Main memory the GPU can see: the library's small command buffer, ours, then the read-back copy.
@@ -203,7 +204,7 @@ bool rsx_video_init(void) {
 
 void rsx_video_begin_frame(void) {
     // the GPU may still be reading the vertices written two frames ago
-    if (sFrameLabel[sBack]) wait_label(sFrameLabel[sBack]);
+    if (sFrameLabel[sBack]) SLOW(SLOW_CHIP, wait_label(sFrameLabel[sBack]));
     sVertexUsed = 0;
     sPointsUsed = 0;
     sPointsGeneration++;
@@ -214,7 +215,7 @@ void rsx_video_begin_frame(void) {
 void rsx_video_end_frame(void) {
     rsx_video_make_room();
     // Not without end: the PS button's menu takes the screen for itself, and the word that a picture is shown can get lost there
-    if (sFlipPending) for (int i = 0; gcmGetFlipStatus() && i < 5000; i++) usleep(100);
+    if (sFlipPending) SLOW(SLOW_FLIP, for (int i = 0; gcmGetFlipStatus() && i < 5000; i++) usleep(100));
     gcmResetFlipStatus();
     sFrameLabel[sBack] = put_label();
     gcmSetFlip(gRsx, sBack);
