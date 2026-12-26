@@ -143,4 +143,28 @@ edit("lstrlib.c",
     }
   }
 """))
+# A mod can come as scripts already compiled on a PC, whose numbers have their bytes the other way round. The number
+# in the head of such a script tells which way they are; its sizes are still looked at, before that.
+edit("lundump.c",
+ ("  const char *name;\n} LoadState;", "  const char *name;\n  int turned;  /* the bytes of its numbers are the other way round */\n} LoadState;"),
+ ("#define LoadVector(S,b,n)	LoadBlock(S,b,(n)*sizeof((b)[0]))", "#define LoadVector(S,b,n)	LoadValues(S,b,n,sizeof((b)[0]))"),
+ ("#define LoadVar(S,x)", """static void turn (void *b, size_t n, size_t size) {
+  char *p = (char *) b;
+  if (size == 4) for (; n > 0; n--, p += 4) { unsigned int v; memcpy(&v, p, 4); v = __builtin_bswap32(v); memcpy(p, &v, 4); }
+  else if (size == 8) for (; n > 0; n--, p += 8) { unsigned long long v; memcpy(&v, p, 8); v = __builtin_bswap64(v); memcpy(p, &v, 8); }
+}
+
+static void LoadValues (LoadState *S, void *b, size_t n, size_t size) {
+  LoadBlock(S, b, n * size);
+  if (S->turned) turn(b, n, size);
+}
+
+#define LoadVar(S,x)"""),
+ ("""  if (LoadInteger(S) != LUAC_INT)
+    error(S, "endianness mismatch in");""", """  {
+    lua_Integer order = LoadInteger(S);
+    if (order != LUAC_INT) { turn(&order, 1, sizeof(order)); S->turned = 1; }
+    if (order != LUAC_INT) error(S, "endianness mismatch in");
+  }"""),
+ ("  checkHeader(&S);", "  S.turned = 0;\n  checkHeader(&S);"))
 P

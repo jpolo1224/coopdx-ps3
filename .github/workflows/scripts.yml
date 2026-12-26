@@ -2,7 +2,7 @@ name: scripts
 # Models and levels must read the same on a PC and on a big-endian CPU.
 on:
   push:
-    paths: ['test/script_order.c', 'test/run-script-order.sh', 'test/mod_sound.c', 'test/run-mod-sound.sh', 'test/compare-sound.py', 'test/memory_blocks_test.c', 'test/run-memory-blocks.sh', 'game/ps3/memory_blocks.c', 'test/lua_same*', 'test/run-lua-same.sh', 'tools/lua-fast.sh', 'game/ps3/lua_numbers.h', 'tools/patch-game.py', '.github/workflows/scripts.yml']
+    paths: ['test/script_order.c', 'test/run-script-order.sh', 'test/mod_sound.c', 'test/run-mod-sound.sh', 'test/compare-sound.py', 'test/memory_blocks_test.c', 'test/run-memory-blocks.sh', 'game/ps3/memory_blocks.c', 'test/lua_same*', 'test/run-lua-same.sh', 'test/run-lua-compiled.sh', 'tools/lua-fast.sh', 'game/ps3/lua_numbers.h', 'tools/patch-game.py', '.github/workflows/scripts.yml']
   workflow_dispatch:
 jobs:
   order:
@@ -29,6 +29,8 @@ jobs:
           tar xzf lua.tgz
           bash test/run-lua-same.sh gcc "" lua-5.3.5/src scratch/lua-pc
           bash test/run-lua-same.sh "powerpc64-linux-gnu-gcc -static" qemu-ppc64 lua-5.3.5/src scratch/lua-ppc
+          bash test/run-lua-compiled.sh qemu-ppc64 scratch/lua-ppc scratch/lua-pc/same.luac
+          bash test/run-lua-compiled.sh "" scratch/lua-pc scratch/lua-ppc/same.luac
       - name: Sounds from mods
         shell: bash
         run: |
