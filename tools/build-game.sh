@@ -8,7 +8,7 @@ DIRS="src src/engine src/game src/audio src/menu src/buffers actors levels bin d
 { for d in $DIRS; do ls $d/*.c $d/*.cpp 2>/dev/null; done; ls levels/*/{leveldata,script,geo}.c build/us_pc/assets/*.c 2>/dev/null
   for f in alBnkfNew guLookAtRef guMtxF2L guNormalize guOrthoF guPerspectiveF guRotateF guScaleF guTranslateF ldiv; do echo lib/src/$f.c; done
 } | sort -u | grep -vE 'src/game/main\.c|gfx_(opengl|sdl|direct3d|dxgi)|audio_sdl|controller_sdl|controller_mouse|update_checker' > "$O/files"
-{ ls "$R"/game/ps3/*.c "$R"/ps3/compat/ps3compat.c "$R"/gen/src/*.c "$R"/gen/src/*.cpp; ls "$R"/ext/lua/src/*.c | grep -vE '/(lua|luac)\.c$'; } >> "$O/files"
+{ ls "$R"/game/ps3/*.c "$R"/ps3/compat/ps3compat.c "$R"/ps3/compat/copy.c "$R"/gen/src/*.c "$R"/gen/src/*.cpp; ls "$R"/ext/lua/src/*.c | grep -vE '/(lua|luac)\.c$'; } >> "$O/files"
 # string.pack uses the byte order of a PC unless told otherwise: mods send the result to players on a PC
 sed -i 's/h->islittle = nativeendian\.little;/h->islittle = 1;/' "$R/ext/lua/src/lstrlib.c"
 [ "$(grep -c 'h->islittle = 1;' "$R/ext/lua/src/lstrlib.c")" = 3 ] || { echo "FAIL lstrlib.c: byte order"; exit 1; }
@@ -47,4 +47,6 @@ if [ $rc != 0 ]; then echo "== link failed"; grep -oE "undefined reference to .*
 grep -qa atan2 "$O"/ext_lua_src_lmathlib.c.o || { echo "FAIL Lua without its older functions"; exit 1; }
 # A PS3 stops the program at a float that is not at a multiple of 4; an emulator does not
 "$PS3DEV"/ppu/bin/ppu-objdump -d --no-show-raw-insn "$R/coopdx.elf" | python3 "$R/tools/check-floats.py" || exit 1
+# our own memcpy (ps3/compat/copy.c), not the toolkit's, which goes one byte at a time
+"$PS3DEV"/ppu/bin/ppu-objdump -d --no-show-raw-insn "$R/coopdx.elf" | awk '/^[0-9a-f]+ <\.?memcpy>:$/{on=1;next} on&&/^$/{on=0} on&&/lvx|vperm/{ours=1} END{exit !ours}' || { echo "FAIL the toolkit's memcpy"; exit 1; }
 "$PS3DEV"/ppu/bin/ppu-size "$R/coopdx.elf"
