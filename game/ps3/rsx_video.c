@@ -170,6 +170,8 @@ bool rsx_video_init(void) {
     next_segment(true);
     if (!set_mode()) return false;
     gcmSetFlipMode(GCM_FLIP_VSYNC);
+    gcmSetVBlankHandler(on_refresh);
+    gcmSetFlipHandler(on_shown);
 
     bool tiles[BUFFERS + 1] = { false };
     rsx_video_finish();
@@ -202,6 +204,60 @@ bool rsx_video_init(void) {
     return true;
 }
 
+// ---------------------------------------------------------------- in step with the screen
+// The game takes 30 steps a second, a screen shows 29.97 times two refreshes. Left alone the two drift past each other,
+// and whenever they meet, pictures stay for one or three refreshes instead of two: the picture stutters although nothing
+// is slow, for as long as it takes the steps to drift on. So the steps follow the screen, and a picture that is ready
+// early waits until the one before it has been there for its time.
+#define TICKS 79800000.0
+static volatile uint32_t sRefreshAt, sRefreshes, sRefreshTicks, sShownAt;
+volatile uint32_t gShown[4]; // pictures that stayed for one refresh, two, three, more: for the log
+static int sHold;            // refreshes that each picture stays, 0: as it comes
+
+static void on_refresh(const u32 head) {
+    static u32 first = 0xffffffff; // of the two outputs only one counts
+    if (first == 0xffffffff) first = head;
+    if (head != first) return;
+    const uint32_t now = slow_now(), took = now - sRefreshAt;
+    sRefreshAt = now;
+    if (took > (uint32_t) (TICKS / 80) && took < (uint32_t) (TICKS / 40)) sRefreshTicks = sRefreshTicks ? sRefreshTicks + ((int32_t) (took - sRefreshTicks) >> 5) : took;
+    sRefreshes++;
+}
+
+static void on_shown(const u32 head) {
+    (void) head;
+    const uint32_t now = slow_now(), one = sRefreshTicks;
+    if (sShownAt && one) { uint32_t n = (now - sShownAt + one / 2) / one; gShown[n < 1 ? 0 : n > 4 ? 3 : n - 1]++; }
+    sShownAt = now;
+}
+
+double rsx_video_keep_step(double start, double now, double step, int pictures) {
+    sHold = 0;
+#ifdef PACE_TEST
+    extern int gPaceOff;
+    if (gPaceOff) return start;
+#endif
+    const uint32_t ticks = sRefreshTicks;
+    if (pictures != 1 || sRefreshes < 120 || !ticks) return start;
+    const double one = ticks / TICKS;
+    const int n = (int) (step / one + 0.5);
+    if (n < 2 || step - n * one > step * 0.01 || n * one - step > step * 0.01) return start;
+    sHold = n;
+    // where the start lies between two refreshes; it belongs a millisecond behind one
+    double off = start - (now - (uint32_t) (slow_now() - sRefreshAt) / TICKS) - 0.001;
+    off -= one * (int) (off / one);
+    if (off > one / 2) off -= one;
+    if (off < -one / 2) off += one;
+    return start - (off > 0.0003 ? 0.0003 : off < -0.0003 ? -0.0003 : off);
+}
+
+static void hold_picture(void) {
+    const uint32_t ticks = sRefreshTicks;
+    if (!sHold || !ticks) return;
+    const uint32_t until = ticks * (sHold - 1) + ticks / 8;
+    for (int i = 0; slow_now() - sShownAt < until && i < 400; i++) usleep(100);
+}
+
 void rsx_video_begin_frame(void) {
     // the GPU may still be reading the vertices written two frames ago
     if (sFrameLabel[sBack]) SLOW(SLOW_CHIP, wait_label(sFrameLabel[sBack]));
@@ -218,6 +274,8 @@ void rsx_video_end_frame(void) {
     if (sFlipPending) SLOW(SLOW_FLIP, for (int i = 0; gcmGetFlipStatus() && i < 5000; i++) usleep(100));
     gcmResetFlipStatus();
     sFrameLabel[sBack] = put_label();
+    flush();
+    SLOW(SLOW_PAUSE, hold_picture());
     gcmSetFlip(gRsx, sBack);
     flush();
     gcmSetWaitFlip(gRsx);

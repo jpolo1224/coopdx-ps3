@@ -36,3 +36,6 @@ uint32_t rsx_points_offset(uint32_t first);
 
 // Copies the current back buffer into main memory (0xXXRRGGBB, top row first) and waits for it.
 const uint32_t *rsx_video_read_back(void);
+
+// When the next step begins, so that the steps keep pace with the screen
+double rsx_video_keep_step(double start, double now, double step, int pictures);
