@@ -261,7 +261,7 @@ static bool judge(FILE *log, int frame) {
 }
 
 // what game/ps3/slow_log.c has in the game
-#include "slow_log.h"
+#include "../game/ps3/slow_log.h"
 uint32_t gSlow[SLOW_COUNT], gSlowTextures, gSlowReads;
 
 int main(void) {
